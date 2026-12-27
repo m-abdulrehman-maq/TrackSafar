@@ -20,6 +20,16 @@ import {
 import { Table, Td, Tr, TableState } from "../components/ui/Table";
 import { Button } from "../components/ui/Button";
 import { SkeletonStat, SkeletonCard } from "../components/ui/Skeleton";
+import {
+  APIProvider,
+  APILoadingStatus,
+  AdvancedMarker,
+  Map,
+  useApiLoadingStatus,
+  useMap,
+} from "@vis.gl/react-google-maps";
+import { GOOGLE_MAPS_API_KEY } from "../../models/maps/googleMaps";
+import { useEffect, useMemo, useRef, useState } from "react";
 function StatCard({ icon: Icon, label, value, hint, tone = "brand" }) {
   const tones = {
     brand: "bg-brand-100 text-brand-700",
@@ -43,6 +53,86 @@ function StatCard({ icon: Icon, label, value, hint, tone = "brand" }) {
     </div>
   );
 }
+function FleetMap({ buses, onUnavailable }) {
+  const apiStatus = useApiLoadingStatus();
+  const map = useMap();
+  const fittedRef = useRef(false);
+  const points = useMemo(
+    () =>
+      buses.flatMap((bus) =>
+        bus.latitude == null || bus.longitude == null
+          ? []
+          : [{ lat: bus.latitude, lng: bus.longitude }],
+      ),
+    [buses],
+  );
+  useEffect(() => {
+    if (
+      apiStatus === APILoadingStatus.FAILED ||
+      apiStatus === APILoadingStatus.AUTH_FAILURE
+    ) {
+      onUnavailable();
+    }
+  }, [apiStatus, onUnavailable]);
+  useEffect(() => {
+    if (!map || !points.length || fittedRef.current) return;
+    fittedRef.current = true;
+    if (points.length === 1) {
+      map.setCenter(points[0]);
+      map.setZoom(13);
+      return;
+    }
+    const bounds = new google.maps.LatLngBounds();
+    points.forEach((point) => bounds.extend(point));
+    map.fitBounds(bounds, 48);
+  }, [map, points]);
+  return (
+    <Map
+      defaultCenter={{ lat: 31.5204, lng: 74.3587 }}
+      defaultZoom={11}
+      mapId="DEMO_MAP_ID"
+      gestureHandling="greedy"
+      clickableIcons={false}
+      fullscreenControl={false}
+      mapTypeControl={false}
+      streetViewControl={false}
+      className="h-full min-h-64 w-full"
+    >
+      {buses.map((bus) =>
+        bus.latitude == null || bus.longitude == null ? null : (
+          <AdvancedMarker
+            key={bus.trip_id}
+            position={{ lat: bus.latitude, lng: bus.longitude }}
+            title={`${bus.route_number} · ${bus.bus_number}`}
+          >
+            <span className="grid h-8 w-8 place-items-center rounded-full border-2 border-white bg-brand-700 text-[10px] font-bold text-white shadow-md">
+              {bus.route_number}
+            </span>
+          </AdvancedMarker>
+        ),
+      )}
+    </Map>
+  );
+}
+function FleetMapPanel({ buses }) {
+  if (!GOOGLE_MAPS_API_KEY) {
+    return <FleetMapPlaceholder />;
+  }
+  return <FleetMapWithFallback buses={buses} />;
+}
+function FleetMapWithFallback({ buses }) {
+  const [unavailable, setUnavailable] = useState(false);
+  if (unavailable) return <FleetMapPlaceholder />;
+  return (
+    <APIProvider
+      apiKey={GOOGLE_MAPS_API_KEY}
+      libraries={["marker"]}
+      onError={() => setUnavailable(true)}
+    >
+      <FleetMap buses={buses} onUnavailable={() => setUnavailable(true)} />
+    </APIProvider>
+  );
+}
 function FleetMapPlaceholder() {
   return (
     <div className="flex h-full min-h-64 flex-col items-center justify-center rounded-[--radius-card] border border-dashed border-border-strong bg-surface-muted p-6 text-center">
@@ -58,7 +148,7 @@ function FleetMapPlaceholder() {
   );
 }
 export function OverviewPage() {
-  const { overview, trips, audit, refresh, data, tripItems } =
+  const { overview, trips, tracking, audit, refresh, data, tripItems } =
     useOverviewPageController();
   if (overview.isLoading) {
     return (
@@ -157,7 +247,7 @@ export function OverviewPage() {
             description="Positions render here when a maps provider is configured."
           />
           <CardBody className="p-4">
-            <FleetMapPlaceholder />
+            <FleetMapPanel buses={tracking.data || []} />
           </CardBody>
         </Card>
 

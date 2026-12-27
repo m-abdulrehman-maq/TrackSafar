@@ -58,6 +58,21 @@ async def health() -> dict:
     return {"status": "ok", "environment": settings.environment, "auth_mode": settings.auth_mode}
 
 
+@app.get("/api/ready")
+async def readiness():
+    from fastapi.responses import JSONResponse
+    from sqlalchemy import text
+
+    from app.models.database import SessionLocal
+
+    try:
+        async with SessionLocal() as db:
+            await db.execute(text("SELECT 1"))
+    except Exception:
+        return JSONResponse(status_code=503, content={"status": "unavailable", "database": "error"})
+    return {"status": "ready", "database": "ok", "auth_mode": settings.auth_mode}
+
+
 @app.websocket("/ws/tracking")
 async def ws_tracking(ws: WebSocket):
     await tracking_socket(ws)

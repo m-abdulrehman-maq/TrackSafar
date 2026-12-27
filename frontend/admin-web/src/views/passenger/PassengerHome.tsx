@@ -12,6 +12,7 @@ import type {
 import {
   usePassengerHomeController,
   useRouteDetailsController,
+  useStopApproachingController,
   filters,
 } from "../../controllers/passenger/PassengerHome";
 import { Link } from "react-router-dom";
@@ -463,7 +464,11 @@ export function PassengerHome({
           onClose={() => setSelection(null)}
         >
           {selection.kind === "route" ? (
-            <RouteDetails routeId={selection.id} profileId={profile.id} />
+            <RouteDetails
+              routeId={selection.id}
+              profileId={profile.id}
+              onSelectStop={(stop) => setSelection({ kind: "stop", stop })}
+            />
           ) : selection.kind === "bus" ? (
             <div className="ps-dialog-body">
               <h3>{selection.bus.bus_number}</h3>
@@ -474,13 +479,11 @@ export function PassengerHome({
               </p>
             </div>
           ) : (
-            <div className="ps-dialog-body">
-              <h3>{selection.stop.name}</h3>
-              <p>
-                This stop is in the registered network. Map directions and
-                arrival estimates are not available yet.
-              </p>
-            </div>
+            <StopApproachingDetails
+              stop={selection.stop}
+              profileId={profile.id}
+              now={now}
+            />
           )}
         </PassengerModal>
       )}
@@ -514,9 +517,11 @@ function Failure({
 function RouteDetails({
   routeId,
   profileId,
+  onSelectStop,
 }: {
   routeId: string;
   profileId: string;
+  onSelectStop: (stop: Stop) => void;
 }) {
   const { route } = useRouteDetailsController({
     routeId,
@@ -530,15 +535,24 @@ function RouteDetails({
         onRetry={() => void route.refetch()}
       />
     );
+  const hasPath =
+    route.data.has_geometry ?? Boolean(route.data.path && route.data.path.length >= 2);
   return (
     <div className="ps-dialog-body">
       <h3>
         {route.data.route_number} · {route.data.name}
       </h3>
       <p>
-        {route.data.origin} → {route.data.destination}
+        {route.data.origin} → {route.data.destination} ({route.data.direction})
       </p>
-      <p className="ps-inline-note">Arrival estimate unavailable</p>
+      {!hasPath && (
+        <p className="ps-notice" role="status">
+          Route path geometry is not registered yet; only ordered stops are available.
+        </p>
+      )}
+      <p className="ps-inline-note">
+        Select a stop below to inspect approaching buses and conditional ETA.
+      </p>
       {route.data.stops.length === 0 ? (
         <p>No stops have been added to this route yet.</p>
       ) : (
@@ -548,13 +562,108 @@ function RouteDetails({
             .map((stop) => (
               <li key={stop.id}>
                 <span aria-hidden="true" />
-                <div>
-                  {stop.stop_name}
-                  {!stop.stop_active && <small>Currently inactive</small>}
-                </div>
+                <button
+                  type="button"
+                  className="ps-result"
+                  onClick={() =>
+                    onSelectStop({
+                      id: stop.stop_id,
+                      name: stop.stop_name,
+                      latitude: stop.latitude,
+                      longitude: stop.longitude,
+                    })
+                  }
+                >
+                  <span className="ps-result-copy">
+                    <strong>{stop.stop_name}</strong>
+                    <small>
+                      Stop #{stop.sequence}
+                      {!stop.stop_active ? " · Currently inactive" : ""}
+                    </small>
+                  </span>
+                  <ChevronRight size={16} aria-hidden="true" />
+                </button>
               </li>
             ))}
         </ol>
+      )}
+    </div>
+  );
+}
+function formatEtaMinutes(seconds: number | null) {
+  if (seconds == null || !Number.isFinite(seconds)) return "ETA unavailable";
+  const mins = Math.max(1, Math.round(seconds / 60));
+  return `~${mins} min`;
+}
+function StopApproachingDetails({
+  stop,
+  profileId,
+  now,
+}: {
+  stop: Stop;
+  profileId: string;
+  now: number;
+}) {
+  const { approaching } = useStopApproachingController({
+    stopId: stop.id,
+    profileId,
+  });
+  if (approaching.isPending)
+    return <Loading text="Checking buses for this stop…" />;
+  if (approaching.isError)
+    return (
+      <Failure
+        message={errorMessage(approaching.error)}
+        onRetry={() => void approaching.refetch()}
+      />
+    );
+  const items = approaching.data.buses;
+  return (
+    <div className="ps-dialog-body">
+      <h3>{approaching.data.stop_name}</h3>
+      {items.length === 0 ? (
+        <PassengerEmpty title="No active buses on routes serving this stop">
+          Active trips serving this stop will appear here with observed times.
+        </PassengerEmpty>
+      ) : (
+        <div className="ps-bus-list">
+          {items.map((item) => (
+            <div key={item.bus.trip_id} className="ps-bus-card">
+              <span className="ps-bus-icon">
+                <BusFront size={20} aria-hidden="true" />
+              </span>
+              <span className="ps-bus-copy">
+                <span className="ps-bus-title">
+                  <strong>{item.bus.route_number}</strong>
+                  <span>{item.bus.route_name}</span>
+                </span>
+                <small>
+                  {item.bus.bus_number} · {item.route_direction} ·{" "}
+                  {item.approach_status === "approaching"
+                    ? `Approaching${item.remaining_distance_m != null ? ` (${distanceLabel(item.remaining_distance_m)})` : ""}`
+                    : item.approach_status === "passed"
+                      ? "Passed stop"
+                      : "Status unknown"}
+                </small>
+                <small>
+                  {item.bus.observed_at
+                    ? `Observed ${timeAgo(item.bus.observed_at, now)} (${item.bus.freshness})`
+                    : "No location observed yet"}
+                </small>
+                {!item.eta.available && item.eta.note && (
+                  <small>{item.eta.note}</small>
+                )}
+              </span>
+              <span className="ps-bus-end">
+                <span>
+                  {item.eta.available
+                    ? formatEtaMinutes(item.eta.eta_seconds)
+                    : "ETA unavailable"}
+                </span>
+              </span>
+            </div>
+          ))}
+        </div>
       )}
     </div>
   );

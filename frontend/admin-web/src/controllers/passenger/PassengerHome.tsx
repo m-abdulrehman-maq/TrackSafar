@@ -13,6 +13,7 @@ import type {
   NearbyBus,
   RouteDetail,
   ServiceFilter,
+  StopApproaching,
 } from "../../models/passenger";
 import { searchPlaces } from "../../models/maps/geocoding";
 import type { Place } from "../../models/maps/geocoding";
@@ -194,5 +195,26 @@ export function useRouteDetailsController({
   });
   return {
     route,
+  };
+}
+export function useStopApproachingController({
+  stopId,
+  profileId,
+}: {
+  stopId: string;
+  profileId: string;
+}) {
+  const approaching = useQuery({
+    queryKey: ["passenger", profileId, "stop-approaching", stopId],
+    queryFn: ({ signal }) =>
+      apiGet<StopApproaching>(
+        "/tracking/stops/" + encodeURIComponent(stopId) + "/approaching",
+        signal,
+      ),
+    refetchInterval: 10000,
+    refetchIntervalInBackground: false,
+  });
+  return {
+    approaching,
   };
 }

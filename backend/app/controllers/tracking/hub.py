@@ -20,10 +20,22 @@ logger = logging.getLogger("tracksafar.ws")
 
 class TrackingHub:
     def __init__(self) -> None:
-        self._subscribers: dict[WebSocket, Principal] = {}
+        self._subscribers: dict[WebSocket, tuple[Principal, str]] = {}
         self._lock = asyncio.Lock()
 
+    def _origin_allowed(self, ws: WebSocket) -> bool:
+        origin = ws.headers.get("origin")
+        if not origin:
+            return True
+        allowed = settings.cors_origin_list()
+        if "*" in allowed and settings.environment != "production":
+            return True
+        return origin in allowed
+
     async def connect(self, ws: WebSocket) -> bool:
+        if not self._origin_allowed(ws):
+            await ws.close(code=4403, reason="origin not allowed")
+            return False
         await ws.accept()
         try:
             message = await asyncio.wait_for(
@@ -36,10 +48,11 @@ class TrackingHub:
             data = json.loads(message)
             if data.get("type") != "auth" or not data.get("token"):
                 raise ValueError("expected auth message")
+            token = str(data["token"])
             from app.models.database import SessionLocal
 
             async with SessionLocal() as db:
-                principal = await resolve_principal(db, str(data["token"]))
+                principal = await resolve_principal(db, token)
         except WebSocketDisconnect:
             return False
         except Exception as exc:  # invalid token / inactive account
@@ -47,8 +60,29 @@ class TrackingHub:
             await self._close(ws, 4401, "authentication failed")
             return False
         async with self._lock:
-            self._subscribers[ws] = principal
+            self._subscribers[ws] = (principal, token)
         return True
+
+    async def recheck(self, ws: WebSocket) -> Principal | None:
+        """Recheck that the socket's token is still valid and the profile is still active."""
+        async with self._lock:
+            entry = self._subscribers.get(ws)
+        if entry is None:
+            return None
+        _principal, token = entry
+        from app.models.database import SessionLocal
+
+        try:
+            async with SessionLocal() as db:
+                refreshed = await resolve_principal(db, token)
+        except Exception:
+            await self._close(ws, 4401, "session expired or deactivated")
+            await self.disconnect(ws)
+            return None
+        async with self._lock:
+            if ws in self._subscribers:
+                self._subscribers[ws] = (refreshed, token)
+        return refreshed
 
     async def disconnect(self, ws: WebSocket) -> None:
         async with self._lock:
@@ -63,15 +97,18 @@ class TrackingHub:
     async def publish(
         self, event: dict[str, Any], *, include_roles: set[Role] | None = None
     ) -> None:
-        """Fan out a sanitized event to authorized subscribers."""
+        """Fan out a sanitized event to authorized, still-active subscribers."""
         payload = json.dumps(event, default=str)
         async with self._lock:
-            targets = [
-                ws
-                for ws, principal in self._subscribers.items()
-                if include_roles is None or principal.role in include_roles
-            ]
-        for ws in targets:
+            entries = list(self._subscribers.items())
+        for ws, (principal, _token) in entries:
+            if include_roles is not None and principal.role not in include_roles:
+                continue
+            refreshed = await self.recheck(ws)
+            if refreshed is None:
+                continue
+            if include_roles is not None and refreshed.role not in include_roles:
+                continue
             try:
                 await ws.send_text(payload)
             except Exception:
@@ -95,6 +132,8 @@ async def tracking_socket(ws: WebSocket) -> None:
             if len(raw) > settings.ws_max_message_bytes:
                 await hub._close(ws, 4400, "message too large")
                 break
+            if await hub.recheck(ws) is None:
+                break
             try:
                 data = json.loads(raw)
             except json.JSONDecodeError:
@@ -115,11 +154,16 @@ async def tracking_socket(ws: WebSocket) -> None:
 async def publish_location_update(bus: dict) -> None:
     from datetime import datetime, timezone
 
+    sanitized = {
+        k: (v.isoformat() if hasattr(v, "isoformat") else v)
+        for k, v in bus.items()
+        if k != "driver_name"
+    }
     event = {
         "type": "location-updated",
         "version": 1,
         "emitted_at": datetime.now(timezone.utc).isoformat(),
-        "data": {k: (v.isoformat() if hasattr(v, "isoformat") else v) for k, v in bus.items()},
+        "data": sanitized,
     }
     await hub.publish(event)
 

@@ -83,7 +83,18 @@ async def visible_alerts_for(db: AsyncSession, actor: Principal) -> list[SystemA
         allowed = list(AlertAudience)
     q = q.where(SystemAlert.audience.in_(allowed))
     rows = await db.execute(q.order_by(SystemAlert.created_at.desc()).limit(50))
-    return [a for a in rows.scalars().all() if a.expires_at is None or a.expires_at > now]
+
+    def _not_expired(alert: SystemAlert) -> bool:
+        if alert.expires_at is None:
+            return True
+        exp = (
+            alert.expires_at.replace(tzinfo=timezone.utc)
+            if alert.expires_at.tzinfo is None
+            else alert.expires_at.astimezone(timezone.utc)
+        )
+        return exp > now
+
+    return [a for a in rows.scalars().all() if _not_expired(a)]
 
 
 async def create_incident(db: AsyncSession, actor: Principal, payload) -> OperationalIncident:

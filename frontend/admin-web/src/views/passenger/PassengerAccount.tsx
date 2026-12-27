@@ -5,6 +5,7 @@ import { usePassengerAccountController } from "../../controllers/passenger/Passe
 import { Link } from "react-router-dom";
 import {
   ArrowLeft,
+  Bell,
   ChevronRight,
   CircleHelp,
   Info,
@@ -15,7 +16,7 @@ import {
   Pencil,
   UserRound,
 } from "lucide-react";
-import { initials } from "../../models/passenger";
+import { errorMessage, initials, timeAgo } from "../../models/passenger";
 import { permissionLabels } from "../../controllers/usePassengerLocation";
 import { PassengerModal } from "./PassengerUi";
 export function PassengerAccount({
@@ -31,11 +32,17 @@ export function PassengerAccount({
     setPanel,
     name,
     setName,
+    phone,
+    setPhone,
     saving,
     error,
     setError,
     message,
     setMessage,
+    alerts,
+    notifications,
+    unreadCount,
+    markReadMutation,
     saveProfile,
     signOut,
     title,
@@ -71,6 +78,7 @@ export function PassengerAccount({
             className="ps-edit-button"
             onClick={() => {
               setName(profile.full_name || "");
+              setPhone(profile.phone || "");
               setError(null);
               setMessage(null);
               setPanel("edit");
@@ -114,6 +122,20 @@ export function PassengerAccount({
         >
           <h2 id="ps-settings-heading">Settings</h2>
           <div className="ps-settings-card">
+            <button
+              type="button"
+              className="ps-settings-row"
+              onClick={() => setPanel("alerts")}
+            >
+              <Bell size={20} aria-hidden="true" />
+              <span>Alerts &amp; notifications</span>
+              <small>
+                {unreadCount > 0
+                  ? `${unreadCount} unread`
+                  : `${(alerts.data || []).length} notice${(alerts.data || []).length === 1 ? "" : "s"}`}
+              </small>
+              <ChevronRight size={17} aria-hidden="true" />
+            </button>
             <button
               type="button"
               className="ps-settings-row"
@@ -185,6 +207,18 @@ export function PassengerAccount({
                 aria-describedby={error ? "ps-profile-error" : undefined}
                 onChange={(event) => setName(event.target.value)}
               />
+              <label className="ps-field-label" htmlFor="ps-edit-phone">
+                Phone (optional)
+              </label>
+              <input
+                className="ps-field"
+                id="ps-edit-phone"
+                type="tel"
+                maxLength={32}
+                value={phone}
+                disabled={saving}
+                onChange={(event) => setPhone(event.target.value)}
+              />
               <label className="ps-field-label" htmlFor="ps-edit-email">
                 Email
               </label>
@@ -228,6 +262,68 @@ export function PassengerAccount({
                 </button>
               </div>
             </form>
+          ) : panel === "alerts" ? (
+            <div className="ps-dialog-body ps-help">
+              <h3>Service notices</h3>
+              {alerts.isPending ? (
+                <p>Loading notices…</p>
+              ) : alerts.isError ? (
+                <p className="ps-notice" role="alert">
+                  {errorMessage(alerts.error)}
+                </p>
+              ) : (alerts.data || []).length === 0 ? (
+                <p className="ps-inline-note">No active service notices.</p>
+              ) : (
+                <div className="ps-bus-list">
+                  {(alerts.data || []).map((alert) => (
+                    <div key={alert.id} className="ps-bus-card">
+                      <span className="ps-bus-copy">
+                        <strong>{alert.title}</strong>
+                        <small>{alert.body}</small>
+                        <small>
+                          {alert.severity} · {timeAgo(alert.created_at)}
+                        </small>
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+              <h3>Your notifications</h3>
+              {notifications.isPending ? (
+                <p>Loading notifications…</p>
+              ) : notifications.isError ? (
+                <p className="ps-notice" role="alert">
+                  {errorMessage(notifications.error)}
+                </p>
+              ) : (notifications.data?.items || []).length === 0 ? (
+                <p className="ps-inline-note">No personal notifications.</p>
+              ) : (
+                <div className="ps-bus-list">
+                  {(notifications.data?.items || []).map((item) => (
+                    <div key={item.id} className="ps-bus-card">
+                      <span className="ps-bus-copy">
+                        <strong>{item.title}</strong>
+                        <small>{item.body}</small>
+                        <small>
+                          {item.read_at ? "Read" : "Unread"} ·{" "}
+                          {timeAgo(item.created_at)}
+                        </small>
+                      </span>
+                      {!item.read_at && (
+                        <button
+                          type="button"
+                          className="ps-button"
+                          disabled={markReadMutation.isPending}
+                          onClick={() => markReadMutation.mutate(item.id)}
+                        >
+                          Mark read
+                        </button>
+                      )}
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
           ) : panel === "location" ? (
             <div className="ps-dialog-body">
               <p className="ps-permission-status">
@@ -306,9 +402,10 @@ export function PassengerAccount({
                 near you.
               </p>
               <p>
-                Routes, bus locations and arrival estimates depend on the
-                information available. Arrival estimates are not available in
-                this version.
+                Routes, bus locations, and arrival estimates depend on the
+                information available. Conditional arrival estimates are shown
+                when route geometry, fresh bus positions, and ETA configuration
+                support them, and may be unavailable otherwise.
               </p>
               <div className="ps-about-links">
                 <Link to="/privacy">Privacy notice</Link>

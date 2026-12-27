@@ -1,6 +1,9 @@
-import { useDriverAppController } from "../../controllers/driver/DriverApp";
-import { useCallback, useEffect, useState } from "react";
-import { NavLink } from "react-router-dom";
+import {
+  useDriverAlertsController,
+  useDriverAppController,
+  useDriverNetworkController,
+} from "../../controllers/driver/DriverApp";
+import { Navigate, NavLink, Route as RouterRoute, Routes } from "react-router-dom";
 import {
   Bus, Bell, UserRound, Route, MapPin, AlertCircle, LogOut,
   RefreshCw, PlayCircle, CircleStop,
@@ -13,7 +16,6 @@ import {
 import { Button } from "../components/ui/Button";
 import { ConfirmDialog } from "../components/ui/Dialog";
 import { SkeletonCard } from "../components/ui/Skeleton";
-import { get } from "../../models/api";
 
 function StatusPill({ tone, children }) {
   return <Badge tone={tone} dot>{children}</Badge>;
@@ -36,13 +38,12 @@ function NavTab({ to, label, icon: Icon, isActive }) {
 
 export function DriverApp() {
   const {
-    profile, gpsState, network, lastSent, lastSentAt, sendError,
+    profile, gpsState, sharingState, network, lastSent, lastSentAt, sendError,
     setSendError, samples, confirmEnd, setConfirmEnd, handleLogout,
     assignment, invalidate, startMutation, endMutation, activeTrip,
     startWatching, a,
   } = useDriverAppController();
 
-  const [tab, setTab] = useState("trip");
   const tabs = [
     { to: "/driver", label: "My trip", icon: MapPin, id: "trip" },
     { to: "/driver/network", label: "Network", icon: Bus, id: "network" },
@@ -50,76 +51,48 @@ export function DriverApp() {
     { to: "/driver/account", label: "Account", icon: UserRound, id: "account" },
   ];
 
-  if (assignment.isLoading) {
-    return (
-      <div className="min-h-screen bg-surface-muted">
-        <header className="border-b border-border bg-white">
-          <div className="mx-auto flex h-14 max-w-3xl items-center justify-between px-4">
-            <p className="text-sm font-bold text-brand-700">TrackSafar</p>
-            <div className="flex items-center gap-2">
-              <span className="hidden text-xs text-ink-muted sm:inline">Driver mode</span>
-              <Button variant="secondary" size="sm" onClick={handleLogout}>
-                <LogOut className="h-3.5 w-3.5" aria-hidden="true" /> Log out
-              </Button>
-            </div>
-          </div>
-        </header>
-        <main className="mx-auto max-w-3xl px-4 py-6">
-          <div className="grid gap-6 lg:grid-cols-2">
-            <SkeletonCard /><SkeletonCard />
-          </div>
-        </main>
-      </div>
-    );
-  }
-  if (assignment.isError) {
-    return (
-      <div className="min-h-screen bg-surface-muted">
-        <header className="border-b border-border bg-white">
-          <div className="mx-auto flex h-14 max-w-3xl items-center justify-between px-4">
-            <p className="text-sm font-bold text-brand-700">TrackSafar</p>
-            <div className="flex items-center gap-2">
-              <span className="hidden text-xs text-ink-muted sm:inline">Driver mode</span>
-              <Button variant="secondary" size="sm" onClick={handleLogout}>
-                <LogOut className="h-3.5 w-3.5" aria-hidden="true" /> Log out
-              </Button>
-            </div>
-          </div>
-        </header>
-        <main className="mx-auto max-w-3xl px-4 py-6">
-          <ErrorState message={assignment.error.message} onRetry={() => assignment.refetch()} />
-        </main>
-      </div>
-    );
-  }
-  if (!a) {
-    return (
-      <DriverShell onLogout={handleLogout} activeTab={tab} tabs={tabs} setTab={setTab}>
-        <MyTripView profile={profile} gpsState={gpsState} network={network}
-          lastSent={lastSent} lastSentAt={lastSentAt} sendError={sendError}
-          setSendError={setSendError} samples={samples} confirmEnd={confirmEnd}
-          setConfirmEnd={setConfirmEnd} handleLogout={handleLogout}
-          assignment={assignment} invalidate={invalidate}
-          startMutation={startMutation} endMutation={endMutation}
-          activeTrip={activeTrip} startWatching={startWatching} a={a} />
-      </DriverShell>
-    );
-  }
   return (
-    <DriverShell onLogout={handleLogout} activeTab={tab} tabs={tabs} setTab={setTab}>
-      <MyTripView profile={profile} gpsState={gpsState} network={network}
-        lastSent={lastSent} lastSentAt={lastSentAt} sendError={sendError}
-        setSendError={setSendError} samples={samples} confirmEnd={confirmEnd}
-        setConfirmEnd={setConfirmEnd} handleLogout={handleLogout}
-        assignment={assignment} invalidate={invalidate}
-        startMutation={startMutation} endMutation={endMutation}
-        activeTrip={activeTrip} startWatching={startWatching} a={a} />
+    <DriverShell onLogout={handleLogout} tabs={tabs}>
+      <Routes>
+        <RouterRoute
+          index
+          element={
+            <MyTripView
+              profile={profile}
+              gpsState={gpsState}
+              sharingState={sharingState}
+              network={network}
+              lastSent={lastSent}
+              lastSentAt={lastSentAt}
+              sendError={sendError}
+              setSendError={setSendError}
+              samples={samples}
+              confirmEnd={confirmEnd}
+              setConfirmEnd={setConfirmEnd}
+              assignment={assignment}
+              invalidate={invalidate}
+              startMutation={startMutation}
+              endMutation={endMutation}
+              activeTrip={activeTrip}
+              startWatching={startWatching}
+              a={a}
+            />
+          }
+        />
+        <RouterRoute path="network" element={<NetworkView />} />
+        <RouterRoute path="alerts" element={<AlertsView />} />
+        <RouterRoute
+          path="account"
+          element={<AccountView profile={profile} handleLogout={handleLogout} />}
+        />
+        <RouterRoute path="*" element={<Navigate to="/driver" replace />} />
+      </Routes>
     </DriverShell>
   );
 }
 
-function MyTripView({ profile, gpsState, network, lastSent, lastSentAt,
-  sendError, setSendError, samples, confirmEnd, setConfirmEnd, handleLogout,
+function MyTripView({ profile, gpsState, sharingState, network, lastSent, lastSentAt,
+  sendError, setSendError, samples, confirmEnd, setConfirmEnd,
   assignment, invalidate, startMutation, endMutation, activeTrip,
   startWatching, a }) {
   if (assignment.isLoading) {
@@ -211,7 +184,21 @@ function MyTripView({ profile, gpsState, network, lastSent, lastSentAt,
                 <div className="rounded-[--radius-control] border border-border bg-surface-muted p-3.5 space-y-2 text-sm">
                   <div className="flex items-center justify-between">
                     <span className="text-ink-muted">GPS</span>
-                    {gpsState === "active" ? <StatusPill tone="success">Active — reporting</StatusPill> : gpsState === "locating" ? <StatusPill tone="warning">Acquiring signal…</StatusPill> : gpsState === "denied" ? <StatusPill tone="danger">Permission blocked</StatusPill> : <StatusPill tone="neutral">Idle</StatusPill>}
+                    {gpsState === "active" ? <StatusPill tone="success">Signal acquired</StatusPill> : gpsState === "locating" ? <StatusPill tone="warning">Acquiring signal…</StatusPill> : gpsState === "denied" ? <StatusPill tone="danger">Permission blocked</StatusPill> : gpsState === "unavailable" ? <StatusPill tone="danger">GPS unavailable</StatusPill> : <StatusPill tone="neutral">Idle</StatusPill>}
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span className="text-ink-muted">Sharing status</span>
+                    {sharingState === "confirmed" && network === "online" && !sendError ? (
+                      <StatusPill tone="success">Server-confirmed live</StatusPill>
+                    ) : sharingState === "sending" ? (
+                      <StatusPill tone="warning">Sending (unconfirmed)</StatusPill>
+                    ) : sharingState === "offline" || network === "offline" ? (
+                      <StatusPill tone="danger">Disconnected — paused</StatusPill>
+                    ) : sharingState === "error" || sendError ? (
+                      <StatusPill tone="danger">Delivery error</StatusPill>
+                    ) : (
+                      <StatusPill tone="neutral">Waiting for GPS</StatusPill>
+                    )}
                   </div>
                   <div className="flex items-center justify-between">
                     <span className="text-ink-muted">Network</span>
@@ -261,30 +248,8 @@ function MyTripView({ profile, gpsState, network, lastSent, lastSentAt,
 }
 
 function NetworkView() {
-  const [buses, setBuses] = useState([]);
-  const [routes, setRoutes] = useState([]);
-  const [stops, setStops] = useState([]);
-  const [activeBuses, setActiveBuses] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
-
-  const loadNetwork = useCallback(async () => {
-    setLoading(true); setError(null);
-    try {
-      const [busRes, routeRes, stopRes, trackingRes] = await Promise.allSettled([
-        get("/catalog/buses?page_size=50"),
-        get("/catalog/routes?page_size=50"),
-        get("/catalog/stops?page_size=50"),
-        get("/tracking/active"),
-      ]);
-      if (busRes.status === "fulfilled") setBuses(busRes.value.items || []);
-      if (routeRes.status === "fulfilled") setRoutes(routeRes.value.items || []);
-      if (stopRes.status === "fulfilled") setStops(stopRes.value.items || []);
-      if (trackingRes.status === "fulfilled") setActiveBuses(trackingRes.value.buses || []);
-    } catch (err) { setError(err.message); }
-    finally { setLoading(false); }
-  }, []);
-  useEffect(() => { loadNetwork(); }, [loadNetwork]);
+  const { buses, routes, stops, activeBuses, loading, error, loadNetwork } =
+    useDriverNetworkController();
 
   if (loading) {
     return (
@@ -386,19 +351,8 @@ function NetworkView() {
 }
 
 function AlertsView() {
-  const [alerts, setAlerts] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
-
-  const loadAlerts = useCallback(async () => {
-    setLoading(true); setError(null);
-    try {
-      const res = await get("/driver/alerts");
-      setAlerts(res.alerts || res.items || []);
-    } catch (err) { setAlerts([]); }
-    finally { setLoading(false); }
-  }, []);
-  useEffect(() => { loadAlerts(); }, [loadAlerts]);
+  const { alerts, notifications, loading, error, markingId, loadAlerts, markRead } =
+    useDriverAlertsController();
 
   if (loading) {
     return (
@@ -409,34 +363,80 @@ function AlertsView() {
     );
   }
   return (
-    <div className="mx-auto max-w-3xl px-4 py-6">
-      <PageHeader title="Alerts" description="Operational notices and alerts relevant to your trips." />
+    <div className="mx-auto max-w-3xl px-4 py-6 space-y-6">
+      <PageHeader
+        title="Alerts & notifications"
+        description="Operational notices and personal notifications relevant to your trips."
+        actions={
+          <Button variant="secondary" size="sm" onClick={loadAlerts}>
+            <RefreshCw className="h-3.5 w-3.5" aria-hidden="true" /> Refresh
+          </Button>
+        }
+      />
       {error && <Banner tone="danger" title="Unable to load alerts">{error}</Banner>}
-      {alerts.length === 0 ? (
-        <EmptyState title="No alerts" description="You have no operational alerts at this time."
-          action={<Button variant="secondary" size="sm" onClick={loadAlerts}><RefreshCw className="h-3.5 w-3.5" aria-hidden="true" /> Refresh</Button>} />
-      ) : (
-        <div className="space-y-3">
-          {alerts.map((alert) => (
-            <Card key={alert.id}>
-              <CardBody className="p-4">
-                <div className="flex items-start justify-between gap-3">
-                  <div className="flex items-center gap-2">
-                    <AlertCircle className="h-5 w-5 text-warning" aria-hidden="true" />
-                    <h3 className="text-sm font-semibold text-ink">{alert.title || "Alert"}</h3>
+      <section className="space-y-3">
+        <h2 className="text-sm font-semibold text-ink">Operational notices</h2>
+        {alerts.length === 0 ? (
+          <EmptyState title="No operational notices" description="You have no active operational notices at this time." />
+        ) : (
+          <div className="space-y-3">
+            {alerts.map((alert) => (
+              <Card key={alert.id}>
+                <CardBody className="p-4">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex items-center gap-2">
+                      <AlertCircle className="h-5 w-5 text-warning" aria-hidden="true" />
+                      <h3 className="text-sm font-semibold text-ink">{alert.title}</h3>
+                    </div>
+                    <Badge tone={alert.severity === "critical" ? "danger" : alert.severity === "warning" ? "warning" : "info"} size="sm">
+                      {alert.severity || "info"}
+                    </Badge>
                   </div>
-                  <Badge tone={alert.severity === "high" ? "danger" : "info"} size="sm">{alert.severity || "info"}</Badge>
-                </div>
-                {alert.message && <p className="mt-2 text-xs text-ink-muted leading-relaxed">{alert.message}</p>}
-                <div className="mt-3 flex items-center justify-between gap-2">
-                  <span className="text-xs text-ink-muted">{alert.created_at ? formatTime(alert.created_at) : "—"}</span>
-                  {alert.read !== true && <Button variant="secondary" size="sm" onClick={() => {}}>Mark read</Button>}
-                </div>
-              </CardBody>
-            </Card>
-          ))}
-        </div>
-      )}
+                  {alert.body && <p className="mt-2 text-xs text-ink-muted leading-relaxed">{alert.body}</p>}
+                  <div className="mt-3 text-xs text-ink-muted">
+                    {alert.created_at ? formatTime(alert.created_at) : "—"}
+                  </div>
+                </CardBody>
+              </Card>
+            ))}
+          </div>
+        )}
+      </section>
+      <section className="space-y-3">
+        <h2 className="text-sm font-semibold text-ink">Personal notifications</h2>
+        {notifications.length === 0 ? (
+          <EmptyState title="No notifications" description="Personal messages will appear here." />
+        ) : (
+          <div className="space-y-3">
+            {notifications.map((notif) => (
+              <Card key={notif.id}>
+                <CardBody className="p-4">
+                  <div className="flex items-start justify-between gap-3">
+                    <h3 className="text-sm font-semibold text-ink">{notif.title}</h3>
+                    <Badge tone={notif.read_at ? "neutral" : "brand"} size="sm">
+                      {notif.read_at ? "Read" : "Unread"}
+                    </Badge>
+                  </div>
+                  {notif.body && <p className="mt-2 text-xs text-ink-muted leading-relaxed">{notif.body}</p>}
+                  <div className="mt-3 flex items-center justify-between gap-2">
+                    <span className="text-xs text-ink-muted">{notif.created_at ? formatTime(notif.created_at) : "—"}</span>
+                    {!notif.read_at && (
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        loading={markingId === notif.id}
+                        onClick={() => markRead(notif.id)}
+                      >
+                        Mark read
+                      </Button>
+                    )}
+                  </div>
+                </CardBody>
+              </Card>
+            ))}
+          </div>
+        )}
+      </section>
     </div>
   );
 }
@@ -499,7 +499,7 @@ function AccountView({ profile, handleLogout }) {
   );
 }
 
-function DriverShell({ onLogout, activeTab, tabs, setTab, children }) {
+function DriverShell({ onLogout, tabs, children }) {
   return (
     <div className="min-h-screen bg-surface-muted">
       <header className="border-b border-border bg-white">
@@ -517,8 +517,7 @@ function DriverShell({ onLogout, activeTab, tabs, setTab, children }) {
         <div className="mx-auto max-w-3xl px-4">
           <div className="flex gap-1 px-2 py-1 overflow-x-auto scrollbar-hide">
             {tabs.map((t) => (
-              <NavTab key={t.id} to={t.to} label={t.label} icon={t.icon}
-                isActive={activeTab === t.id} onClick={() => setTab(t.id)} />
+              <NavTab key={t.id} to={t.to} label={t.label} icon={t.icon} />
             ))}
           </div>
         </div>

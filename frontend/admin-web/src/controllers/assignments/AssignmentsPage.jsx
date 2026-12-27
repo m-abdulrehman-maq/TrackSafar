@@ -34,7 +34,7 @@ export function useAssignmentsPageController() {
   });
   const invalidate = () =>
     queryClient.invalidateQueries({
-      queryKey: ["admin/assignments"],
+      queryKey: ["/admin/assignments"],
     });
   const createMutation = useMutation({
     mutationFn: (body) => post("/admin/assignments", body),

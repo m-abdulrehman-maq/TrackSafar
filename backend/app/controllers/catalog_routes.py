@@ -5,6 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import Principal
 from app.auth.dependencies import current_principal
+from app.models import Role
 from app.models import queries as repo
 from app.models.database import get_db
 from app.models.services import alerts as alerts_service
@@ -12,7 +13,13 @@ from app.models.services import ops as ops_service
 from app.views.admin import AlertOut, NotificationOut
 from app.views.catalog import BusOut, RouteDetailOut, RouteOut, StopOut
 from app.views.common import Page, page_params
-from app.views.ops import EtaOut, PassengerNearbyOut, TrackedBusOut
+from app.views.ops import (
+    ApproachingBusOut,
+    EtaOut,
+    PassengerNearbyOut,
+    StopApproachingOut,
+    TrackedBusOut,
+)
 from app.views.presenters import route_view
 
 router = APIRouter(tags=["catalog"])
@@ -110,8 +117,8 @@ async def catalog_stops(
 
 
 @router.get("/tracking/active", response_model=list[TrackedBusOut])
-async def tracking_active(_p: Principal = Depends(_active), db: AsyncSession = Depends(get_db)):
-    buses = await ops_service.active_tracked_buses(db)
+async def tracking_active(principal: Principal = Depends(_active), db: AsyncSession = Depends(get_db)):
+    buses = await ops_service.active_tracked_buses(db, include_driver=principal.role == Role.admin)
     return [TrackedBusOut(**b) for b in buses]
 
 
@@ -151,6 +158,36 @@ async def tracking_eta(
 ):
     result = await ops_service.eta_for_stop(db, trip_id, stop_id)
     return EtaOut(**result)
+
+
+@router.get("/tracking/stops/{stop_id}/approaching", response_model=StopApproachingOut)
+async def tracking_stop_approaching(
+    stop_id: str,
+    principal: Principal = Depends(_active),
+    db: AsyncSession = Depends(get_db),
+):
+    data = await ops_service.approaching_buses_for_stop(
+        db, stop_id, include_driver=principal.role == Role.admin
+    )
+    stop = data["stop"]
+    return StopApproachingOut(
+        stop_id=stop.id,
+        stop_name=stop.name,
+        latitude=stop.latitude,
+        longitude=stop.longitude,
+        buses=[
+            ApproachingBusOut(
+                bus=TrackedBusOut(**item["bus"]),
+                route_direction=item["route_direction"],
+                stop_sequence=item["stop_sequence"],
+                approach_status=item["approach_status"],
+                approach_reason=item["approach_reason"],
+                remaining_distance_m=item["remaining_distance_m"],
+                eta=EtaOut(**item["eta"]),
+            )
+            for item in data["buses"]
+        ],
+    )
 
 
 @router.get("/me/notifications", response_model=Page[NotificationOut])

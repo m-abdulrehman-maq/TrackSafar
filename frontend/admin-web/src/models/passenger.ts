@@ -30,6 +30,7 @@ export type RouteInfo = {
   destination: string;
   direction: string;
   path: number[][] | null;
+  has_geometry?: boolean;
 };
 export type Stop = {
   id: string;
@@ -61,6 +62,47 @@ export type TrackedBus = {
 export type NearbyBus = {
   distance_m: number;
   bus: TrackedBus;
+};
+export type EtaResult = {
+  available: boolean;
+  eta_seconds: number | null;
+  reason: string | null;
+  observed_at: string | null;
+  note: string | null;
+};
+export type ApproachingBus = {
+  bus: TrackedBus;
+  route_direction: string;
+  stop_sequence: number;
+  approach_status: "approaching" | "unknown" | "passed";
+  approach_reason: string | null;
+  remaining_distance_m: number | null;
+  eta: EtaResult;
+};
+export type StopApproaching = {
+  stop_id: string;
+  stop_name: string;
+  latitude: number;
+  longitude: number;
+  buses: ApproachingBus[];
+};
+export type SystemAlert = {
+  id: string;
+  title: string;
+  body: string;
+  severity: "info" | "warning" | "critical";
+  audience: string;
+  is_published: boolean;
+  expires_at: string | null;
+  created_at: string;
+};
+export type NotificationItem = {
+  id: string;
+  title: string;
+  body: string;
+  category: string;
+  read_at: string | null;
+  created_at: string;
 };
 export type SearchResults = {
   buses: Bus[];

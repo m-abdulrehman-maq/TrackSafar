@@ -17,6 +17,11 @@ export function useOverviewPageController() {
     queryFn: () => get("/admin/trips?status=active&page_size=10"),
     refetchInterval: 15000,
   });
+  const tracking = useQuery({
+    queryKey: ["tracking/active"],
+    queryFn: () => get("/tracking/active"),
+    refetchInterval: 10000,
+  });
   const audit = useQuery({
     queryKey: ["admin/audit", "recent"],
     queryFn: () => get("/admin/audit?page_size=6"),
@@ -37,6 +42,7 @@ export function useOverviewPageController() {
   return {
     overview,
     trips,
+    tracking,
     audit,
     refresh,
     data,

@@ -96,3 +96,21 @@ class EtaOut(BaseModel):
     reason: str | None = None
     observed_at: datetime | None = None
     note: str | None = None
+
+
+class ApproachingBusOut(BaseModel):
+    bus: TrackedBusOut
+    route_direction: str
+    stop_sequence: int
+    approach_status: str  # approaching | unknown | passed
+    approach_reason: str | None = None
+    remaining_distance_m: float | None = None
+    eta: EtaOut
+
+
+class StopApproachingOut(BaseModel):
+    stop_id: str
+    stop_name: str
+    latitude: float
+    longitude: float
+    buses: list[ApproachingBusOut]

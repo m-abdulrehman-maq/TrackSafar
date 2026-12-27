@@ -6,6 +6,8 @@ from app.models import Role
 
 
 class RegisterRequest(BaseModel):
+    model_config = {"extra": "forbid"}
+
     full_name: str = Field(min_length=2, max_length=160)
     email: EmailStr
     password: str = Field(min_length=8, max_length=128)
@@ -36,6 +38,8 @@ class ProfileOut(BaseModel):
 
 
 class ProfileUpdate(BaseModel):
+    model_config = {"extra": "forbid"}
+
     full_name: str | None = Field(default=None, min_length=2, max_length=160)
     phone: str | None = Field(default=None, max_length=32)
 

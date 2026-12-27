@@ -1,5 +1,6 @@
 """Bus, route, stop and assignment management invariants."""
 
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import Principal
@@ -78,7 +79,18 @@ async def update_bus(db: AsyncSession, actor: Principal, bus_id: str, payload) -
             raise Conflict(f"bus number '{payload.bus_number}' already exists")
         bus.bus_number = payload.bus_number.strip().upper()
     if payload.registration_number is not None:
-        bus.registration_number = payload.registration_number
+        reg = payload.registration_number.strip() or None
+        if reg and reg != bus.registration_number:
+            from sqlalchemy import select
+
+            dup = (
+                await db.execute(
+                    select(Bus).where(Bus.registration_number == reg, Bus.id != bus_id)
+                )
+            ).scalar_one_or_none()
+            if dup:
+                raise Conflict("registration number already exists")
+        bus.registration_number = reg
     if payload.operator is not None:
         bus.operator = payload.operator
     if payload.seating_capacity is not None:
@@ -148,7 +160,22 @@ async def update_route(db: AsyncSession, actor: Principal, route_id: str, payloa
     if route is None:
         raise NotFound("route not found")
     if payload.route_number is not None:
-        route.route_number = payload.route_number.strip().upper()
+        new_number = payload.route_number.strip().upper()
+        if new_number != route.route_number:
+            from sqlalchemy import select
+
+            dup = (
+                await db.execute(
+                    select(Route).where(
+                        Route.route_number == new_number,
+                        Route.direction == route.direction,
+                        Route.id != route_id,
+                    )
+                )
+            ).scalar_one_or_none()
+            if dup:
+                raise Conflict("a route with this number and direction already exists")
+        route.route_number = new_number
     if payload.name is not None:
         route.name = payload.name.strip()
     if payload.origin is not None:
@@ -185,8 +212,9 @@ async def replace_route_stops(
         raise Conflict("stop order cannot be changed while a trip is active on this route")
     if not stop_ids:
         raise ValidationFailed("at least one stop is required")
-    if len(stop_ids) != len(set(stop_ids)):
-        raise ValidationFailed("duplicate stop references are not allowed")
+    for prev_sid, next_sid in zip(stop_ids, stop_ids[1:], strict=False):
+        if prev_sid == next_sid:
+            raise ValidationFailed("consecutive duplicate stop references are not allowed")
     for sid in stop_ids:
         stop = await db.get(Stop, sid)
         if stop is None:
@@ -243,6 +271,19 @@ async def update_stop(db: AsyncSession, actor: Principal, stop_id: str, payload)
     if payload.longitude is not None:
         stop.longitude = payload.longitude
     if payload.is_active is not None:
+        if not payload.is_active:
+            from sqlalchemy import func, select
+
+            from app.models import Trip, TripStatus
+
+            active_on_stop = await db.scalar(
+                select(func.count())
+                .select_from(RouteStop)
+                .join(Trip, Trip.route_id == RouteStop.route_id)
+                .where(RouteStop.stop_id == stop_id, Trip.status == TripStatus.active)
+            )
+            if active_on_stop:
+                raise Conflict("stop belongs to a route with an active trip; cannot deactivate mid-trip")
         stop.is_active = payload.is_active
     await record_audit(
         db,
@@ -298,7 +339,11 @@ async def create_assignment(db: AsyncSession, actor: Principal, payload) -> Assi
             "route_id": payload.route_id,
         },
     )
-    await db.commit()
+    try:
+        await db.commit()
+    except IntegrityError as exc:
+        await db.rollback()
+        raise Conflict("conflicting current assignment for driver or bus") from exc
     return await repo.get_assignment_by_id(db, assignment.id)
 
 
@@ -326,5 +371,9 @@ async def end_assignment(db: AsyncSession, actor: Principal, assignment_id: str)
     await record_audit(
         db, actor=actor, action="assignment.end", entity_type="assignment", entity_id=assignment.id
     )
-    await db.commit()
+    try:
+        await db.commit()
+    except IntegrityError as exc:
+        await db.rollback()
+        raise Conflict("conflicting current assignment for driver or bus") from exc
     return await repo.get_assignment_by_id(db, assignment.id)

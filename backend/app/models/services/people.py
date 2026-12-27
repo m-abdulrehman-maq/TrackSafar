@@ -179,6 +179,8 @@ async def update_driver(db: AsyncSession, actor: Principal, driver_id: str, payl
         driver.is_active = payload.driver_profile_active
         changes["is_active"] = payload.driver_profile_active
     if payload.is_active is not None:
+        if not payload.is_active and await repo.active_trip_for_driver(db, driver_id):
+            raise Conflict("driver has an active trip; end the trip before deactivation")
         driver.is_active = payload.is_active
         changes["driver_record_active"] = payload.is_active
     if payload.full_name is not None:

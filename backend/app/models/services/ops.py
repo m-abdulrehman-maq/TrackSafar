@@ -11,6 +11,7 @@ import math
 from datetime import datetime, timezone
 
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.auth import Principal, require_driver
@@ -114,7 +115,11 @@ async def start_trip(db: AsyncSession, actor: Principal, assignment_id: str | No
         entity_id=trip.id,
         metadata={"assignment_id": assignment.id, "bus_id": assignment.bus_id},
     )
-    await db.commit()
+    try:
+        await db.commit()
+    except IntegrityError as exc:
+        await db.rollback()
+        raise Conflict("a conflicting active trip already exists for this driver or bus") from exc
     return await repo.get_trip_by_id(db, trip.id)
 
 
@@ -208,6 +213,11 @@ async def ingest_location(
         raise ValidationFailed("observation timestamp is in the future")
     if not (math.isfinite(payload.latitude) and math.isfinite(payload.longitude)):
         raise ValidationFailed("coordinates must be finite")
+    if payload.accuracy_m is not None:
+        if not math.isfinite(payload.accuracy_m):
+            raise ValidationFailed("accuracy must be finite")
+        if payload.accuracy_m > settings.location_min_accuracy_m:
+            raise ValidationFailed("location accuracy is below the accepted threshold")
 
     current = await repo.get_location(db, trip_id)
     if current is not None:
@@ -236,8 +246,13 @@ async def ingest_location(
 # --- reading tracking -------------------------------------------------------
 
 
-def tracked_bus_from_trip(trip: Trip) -> dict:
+def tracked_bus_from_trip(trip: Trip, *, include_driver: bool = False) -> dict:
     loc = trip.location
+    driver_name = (
+        trip.driver.profile.full_name
+        if include_driver and trip.driver and trip.driver.profile
+        else None
+    )
     if loc is None:
         return {
             "trip_id": trip.id,
@@ -246,9 +261,7 @@ def tracked_bus_from_trip(trip: Trip) -> dict:
             "route_id": trip.route_id,
             "route_number": trip.route.route_number,
             "route_name": trip.route.name,
-            "driver_name": trip.driver.profile.full_name
-            if trip.driver and trip.driver.profile
-            else None,
+            "driver_name": driver_name,
             "latitude": None,
             "longitude": None,
             "accuracy_m": None,
@@ -266,9 +279,7 @@ def tracked_bus_from_trip(trip: Trip) -> dict:
         "route_id": trip.route_id,
         "route_number": trip.route.route_number,
         "route_name": trip.route.name,
-        "driver_name": trip.driver.profile.full_name
-        if trip.driver and trip.driver.profile
-        else None,
+        "driver_name": driver_name,
         "latitude": loc.latitude,
         "longitude": loc.longitude,
         "accuracy_m": loc.accuracy_m,
@@ -280,9 +291,9 @@ def tracked_bus_from_trip(trip: Trip) -> dict:
     }
 
 
-async def active_tracked_buses(db: AsyncSession) -> list[dict]:
+async def active_tracked_buses(db: AsyncSession, *, include_driver: bool = False) -> list[dict]:
     trips = await repo.get_active_trips(db)
-    return [tracked_bus_from_trip(t) for t in trips]
+    return [tracked_bus_from_trip(t, include_driver=include_driver) for t in trips]
 
 
 async def nearby_buses(db: AsyncSession, lat: float, lon: float, radius_m: float) -> list[dict]:
@@ -401,21 +412,34 @@ async def eta_for_stop(db: AsyncSession, trip_id: str, stop_id: str) -> dict:
             "note": "The ETA method has not been approved for this deployment (M5).",
         }
 
-    total = 0.0
     coords = [(float(p[0]), float(p[1])) for p in route.path]
-    for i in range(1, len(coords)):
-        seg = _haversine_m(coords[i - 1][1], coords[i - 1][0], coords[i][1], coords[i][0])
-        total += seg
-    remaining = _path_remaining_distance(coords, loc.latitude, loc.longitude)
-    if remaining is None:
+    target_stop = target.stop
+    if target_stop is None:
+        return {
+            "available": False,
+            "reason": "stop_not_on_route",
+            "observed_at": loc.observed_at,
+            "note": "The selected stop details could not be loaded.",
+        }
+    progress_status, remaining = _path_distance_to_stop(
+        coords, loc.latitude, loc.longitude, target_stop.latitude, target_stop.longitude
+    )
+    if progress_status == "unknown":
         return {
             "available": False,
             "reason": "unknown_progress",
             "observed_at": loc.observed_at,
             "note": "The bus position could not be matched to the route path.",
         }
+    if progress_status == "passed":
+        return {
+            "available": False,
+            "reason": "stop_already_passed",
+            "observed_at": loc.observed_at,
+            "note": "The bus appears to have already passed this stop.",
+        }
     speed_ms = (settings.eta_assumed_speed_kmh * 1000) / 3600
-    seconds = int(remaining / speed_ms)
+    seconds = int((remaining or 0.0) / speed_ms)
     return {
         "available": True,
         "eta_seconds": seconds,
@@ -424,20 +448,112 @@ async def eta_for_stop(db: AsyncSession, trip_id: str, stop_id: str) -> dict:
     }
 
 
-def _path_remaining_distance(
+def _closest_vertex_index(
     coords: list[tuple[float, float]], lat: float, lon: float
-) -> float | None:
-    """Distance from the closest point on the path to the path end."""
-    if len(coords) < 2:
-        return None
+) -> tuple[int, float]:
     best_i, best_d = 0, float("inf")
     for i, (plon, plat) in enumerate(coords):
         d = _haversine_m(lat, lon, plat, plon)
         if d < best_d:
             best_d, best_i = d, i
-    if best_d > 5000:
-        return None  # position too far from the registered path
+    return best_i, best_d
+
+
+def _path_distance_to_stop(
+    coords: list[tuple[float, float]],
+    bus_lat: float,
+    bus_lon: float,
+    stop_lat: float,
+    stop_lon: float,
+) -> tuple[str, float | None]:
+    """Classify bus progress relative to a target stop on the route path."""
+    if len(coords) < 2:
+        return "unknown", None
+    bus_i, bus_d = _closest_vertex_index(coords, bus_lat, bus_lon)
+    if bus_d > 5000:
+        return "unknown", None  # position too far from the registered path
+    stop_i, stop_d = _closest_vertex_index(coords, stop_lat, stop_lon)
+    if stop_d > 5000:
+        return "unknown", None
+    if bus_i > stop_i:
+        return "passed", None
     remaining = 0.0
-    for i in range(best_i + 1, len(coords)):
+    for i in range(bus_i + 1, stop_i + 1):
         remaining += _haversine_m(coords[i - 1][1], coords[i - 1][0], coords[i][1], coords[i][0])
-    return remaining
+    return "approaching", remaining
+
+
+async def approaching_buses_for_stop(
+    db: AsyncSession, stop_id: str, *, include_driver: bool = False
+) -> dict:
+    """Inspect active trips serving a stop, distinguishing approaching, passed and unknown."""
+    from app.models import Stop
+
+    stop = await db.get(Stop, stop_id)
+    if stop is None or not stop.is_active:
+        raise NotFound("stop not found")
+
+    active_trips = await repo.get_active_trips(db)
+    results: list[dict] = []
+    for trip in active_trips:
+        route = await repo.get_route_with_stops(db, trip.route_id)
+        if route is None or not route.is_active:
+            continue
+        matching_stops = [rs for rs in route.stops if rs.stop_id == stop_id]
+        if not matching_stops:
+            continue
+        target_rs = matching_stops[0]
+        bus_data = tracked_bus_from_trip(trip, include_driver=include_driver)
+        eta = await eta_for_stop(db, trip.id, stop_id)
+
+        loc = trip.location
+        if loc is None:
+            approach_status = "unknown"
+            approach_reason = "no_observation"
+            remaining_m = None
+        else:
+            state, _age = freshness_state(loc.observed_at)
+            if state != "fresh":
+                approach_status = "unknown"
+                approach_reason = "stale_position"
+                remaining_m = None
+            elif route.path is None or len(route.path) < 2:
+                approach_status = "unknown"
+                approach_reason = "missing_route_geometry"
+                remaining_m = None
+            else:
+                coords = [(float(p[0]), float(p[1])) for p in route.path]
+                progress_status, remaining = _path_distance_to_stop(
+                    coords, loc.latitude, loc.longitude, stop.latitude, stop.longitude
+                )
+                approach_status = progress_status
+                if progress_status == "approaching":
+                    approach_reason = None
+                    remaining_m = round(remaining or 0.0, 1)
+                elif progress_status == "passed":
+                    approach_reason = "stop_already_passed"
+                    remaining_m = None
+                else:
+                    approach_reason = "unknown_progress"
+                    remaining_m = None
+
+        results.append(
+            {
+                "bus": bus_data,
+                "route_direction": route.direction.value,
+                "stop_sequence": target_rs.sequence,
+                "approach_status": approach_status,
+                "approach_reason": approach_reason,
+                "remaining_distance_m": remaining_m,
+                "eta": eta,
+            }
+        )
+
+    order = {"approaching": 0, "unknown": 1, "passed": 2}
+    results.sort(
+        key=lambda item: (
+            order.get(item["approach_status"], 3),
+            item["remaining_distance_m"] if item["remaining_distance_m"] is not None else float("inf"),
+        )
+    )
+    return {"stop": stop, "buses": results}

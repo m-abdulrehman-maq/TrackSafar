@@ -1,12 +1,22 @@
-import { errorMessage } from "../../models/passenger";
-import { patch } from "../../models/api";
+import { apiGet, errorMessage } from "../../models/passenger";
+import { patch, post } from "../../models/api";
 import type { PassengerLocation } from "../usePassengerLocation";
-import type { PassengerAuth } from "../../models/passenger";
+import type {
+  NotificationItem,
+  PassengerAuth,
+  SystemAlert,
+} from "../../models/passenger";
 import type { FormEvent } from "react";
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { useQueryClient } from "@tanstack/react-query";
-export type Panel = "edit" | "location" | "help" | "about" | null;
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+export type Panel = "edit" | "location" | "alerts" | "help" | "about" | null;
+type NotificationPage = {
+  items: NotificationItem[];
+  total: number;
+  page: number;
+  page_size: number;
+};
 export function usePassengerAccountController({
   auth,
   location,
@@ -19,9 +29,34 @@ export function usePassengerAccountController({
   const queryClient = useQueryClient();
   const [panel, setPanel] = useState<Panel>(null);
   const [name, setName] = useState(profile?.full_name || "");
+  const [phone, setPhone] = useState(profile?.phone || "");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
+
+  const alerts = useQuery({
+    queryKey: ["passenger", profile?.id, "alerts"],
+    enabled: Boolean(profile?.id),
+    queryFn: ({ signal }) => apiGet<SystemAlert[]>("/me/alerts", signal),
+  });
+  const notifications = useQuery({
+    queryKey: ["passenger", profile?.id, "notifications"],
+    enabled: Boolean(profile?.id),
+    queryFn: ({ signal }) =>
+      apiGet<NotificationPage>("/me/notifications?page_size=50", signal),
+  });
+  const markReadMutation = useMutation({
+    mutationFn: (id: string) => post(`/me/notifications/${id}/read`, {}),
+    onSuccess: () => {
+      queryClient.invalidateQueries({
+        queryKey: ["passenger", profile?.id, "notifications"],
+      });
+    },
+  });
+  const unreadCount = (notifications.data?.items || []).filter(
+    (item) => !item.read_at,
+  ).length;
+
   async function saveProfile(event: FormEvent) {
     event.preventDefault();
     if (saving) return;
@@ -36,6 +71,7 @@ export function usePassengerAccountController({
       // Self-service only: do not submit email, identity, role or active status.
       await patch("/auth/me", {
         full_name: fullName,
+        phone: phone.trim() || null,
       });
       const updated = await reload();
       if (!updated) return;
@@ -63,9 +99,11 @@ export function usePassengerAccountController({
       ? "Edit profile"
       : panel === "location"
         ? "Location permission"
-        : panel === "help"
-          ? "Help & feedback"
-          : "About TrackSafar";
+        : panel === "alerts"
+          ? "Alerts & notifications"
+          : panel === "help"
+            ? "Help & feedback"
+            : "About TrackSafar";
   return {
     profile,
     reload,
@@ -76,14 +114,19 @@ export function usePassengerAccountController({
     setPanel,
     name,
     setName,
+    phone,
+    setPhone,
     saving,
     setSaving,
     error,
     setError,
     message,
     setMessage,
+    alerts,
+    notifications,
+    unreadCount,
+    markReadMutation,
     saveProfile,
-    event,
     signOut,
     title,
   };

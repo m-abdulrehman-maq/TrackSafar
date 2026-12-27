@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { get, post, getToken } from "../../models/api";
 import { WS_BASE_URL } from "../../config/env";
@@ -7,8 +7,18 @@ export const FRESHNESS_TONE = {
   stale: "warning",
   unavailable: "neutral",
 };
-export function useTrackingSocket(onEvent) {
+export function useTrackingSocket(onEvent, onOpen) {
   const [status, setStatus] = useState("connecting"); // connecting | live | offline
+  const onEventRef = useRef(onEvent);
+  const onOpenRef = useRef(onOpen);
+
+  useEffect(() => {
+    onEventRef.current = onEvent;
+  }, [onEvent]);
+
+  useEffect(() => {
+    onOpenRef.current = onOpen;
+  }, [onOpen]);
 
   useEffect(() => {
     const token = getToken();
@@ -31,11 +41,12 @@ export function useTrackingSocket(onEvent) {
           }),
         );
         setStatus("live");
+        onOpenRef.current?.();
       };
       ws.onmessage = (event) => {
         try {
           const data = JSON.parse(event.data);
-          if (data.type !== "pong") onEvent(data);
+          if (data.type !== "pong") onEventRef.current?.(data);
         } catch {
           /* ignore malformed frames */
         }
@@ -57,7 +68,7 @@ export function useTrackingSocket(onEvent) {
         /* already closed */
       }
     };
-  }, [onEvent]);
+  }, []);
   return status;
 }
 export function useTripsPageController() {
@@ -65,7 +76,6 @@ export function useTripsPageController() {
   const [page, setPage] = useState(1);
   const [status, setStatus] = useState("active");
   const [recover, setRecover] = useState(null);
-  const [live, setLive] = useState([]);
   const [notice, setNotice] = useState(null);
   const pageSize = 10;
   const path = `/admin/trips?page=${page}&page_size=${pageSize}${status ? `&status=${status}` : ""}`;
@@ -78,12 +88,26 @@ export function useTripsPageController() {
     queryKey: ["admin/overview"],
     queryFn: () => get("/admin/overview"),
   });
+  const tracking = useQuery({
+    queryKey: ["tracking/active"],
+    queryFn: () => get("/tracking/active"),
+  });
+  const live = Array.isArray(tracking.data) ? tracking.data : [];
+  const setLive = (updater) => {
+    queryClient.setQueryData(["tracking/active"], (prev) => {
+      const current = Array.isArray(prev) ? prev : [];
+      return typeof updater === "function" ? updater(current) : updater;
+    });
+  };
   const invalidateAll = () => {
     queryClient.invalidateQueries({
       queryKey: [path],
     });
     queryClient.invalidateQueries({
       queryKey: ["admin/overview"],
+    });
+    queryClient.invalidateQueries({
+      queryKey: ["tracking/active"],
     });
   };
 
@@ -102,22 +126,21 @@ export function useTripsPageController() {
       invalidateAll();
     }
   };
-  const socketStatus = useTrackingSocket(onEvent);
+  const onSocketOpen = () => {
+    queryClient.invalidateQueries({
+      queryKey: ["tracking/active"],
+    });
+  };
+  const socketStatus = useTrackingSocket(onEvent, onSocketOpen);
 
-  // Initial authoritative snapshot for the live list
-  useEffect(() => {
-    get("/tracking/active")
-      .then(setLive)
-      .catch(() => setLive([]));
-  }, []);
   const recoverMutation = useMutation({
     mutationFn: (tripId) => post(`/admin/trips/${tripId}/recover-end`, {}),
-    onSuccess: () => {
+    onSuccess: (_data, tripId) => {
       setRecover(null);
       setNotice(
         "Trip recovered and ended. The action was recorded in the audit log.",
       );
-      setLive((prev) => prev.filter((b) => b.trip_id !== recover.id));
+      setLive((prev) => prev.filter((b) => b.trip_id !== tripId));
       invalidateAll();
     },
     onError: (err) => {
@@ -128,9 +151,9 @@ export function useTripsPageController() {
   const items = query.data?.items || [];
   const total = query.data?.total || 0;
   const refreshLive = () =>
-    get("/tracking/active")
-      .then(setLive)
-      .catch(() => {});
+    queryClient.invalidateQueries({
+      queryKey: ["tracking/active"],
+    });
   return {
     refreshLive,
     page,
