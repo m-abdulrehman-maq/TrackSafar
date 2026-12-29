@@ -8,8 +8,8 @@
   ],
   "scripts": {
     "dev": "npm run dev --workspace admin-web",
-    "backend": "python -m uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8000 --reload",
-    "seed": "python backend/app/seed_dummy_data.py",
+    "backend": "node -e \"const{execSync}=require('child_process');const fs=require('fs');const c=[['backend\\\\.venv\\\\Scripts\\\\python.exe'],['backend/.venv/bin/python'],['python3'],['python']].flat().find(p=>{try{return fs.existsSync(p)||(!p.includes('/')&&!p.includes('\\\\'));}catch{return false}});const py=fs.existsSync('backend\\\\.venv\\\\Scripts\\\\python.exe')?'backend\\\\.venv\\\\Scripts\\\\python.exe':fs.existsSync('backend/.venv/bin/python')?'backend/.venv/bin/python':(process.platform==='win32'?'python':'python3');execSync(py+' -m uvicorn app.main:app --app-dir backend --host 127.0.0.1 --port 8000 --reload',{stdio:'inherit'})\"",
+    "seed": "node -e \"const{execSync}=require('child_process');const fs=require('fs');const py=fs.existsSync('backend\\\\.venv\\\\Scripts\\\\python.exe')?'backend\\\\.venv\\\\Scripts\\\\python.exe':fs.existsSync('backend/.venv/bin/python')?'backend/.venv/bin/python':(process.platform==='win32'?'python':'python3');execSync(py+' backend/app/seed_dummy_data.py',{stdio:'inherit',cwd:process.cwd()})\"",
     "build": "npm run build --workspace admin-web",
     "test": "npm run test --workspace admin-web",
     "typecheck": "npm run typecheck --workspace admin-web"
