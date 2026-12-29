@@ -1,0 +1,300 @@
+﻿<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>TrackSafar Admin Portal – Viva Flow</title>
+  <style>
+    :root{--bg:#f6f8fb;--ink:#17212b;--muted:#5b6775;--line:#cfd8e3;--brand:#0f766e;--brand2:#155e75;--card:#fff;--code:#f1f5f9;--ok:#166534;--warn:#92400e;}
+    *{box-sizing:border-box} body{margin:0;font-family:Segoe UI,Arial,sans-serif;background:var(--bg);color:var(--ink);line-height:1.45}
+    .wrap{max-width:1280px;margin:24px auto;padding:0 20px 40px}
+    h1{margin:0 0 6px;font-size:28px} .sub{color:var(--muted);margin:0 0 20px}
+    .legend{display:flex;flex-wrap:wrap;gap:10px;margin:0 0 18px}
+    .pill{font-size:12px;padding:6px 10px;border-radius:999px;background:#fff;border:1px solid var(--line)}
+    .grid{display:grid;grid-template-columns:1.2fr .8fr;gap:18px;align-items:start}
+    .panel{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px;box-shadow:0 1px 2px rgba(0,0,0,.04)}
+    .panel h2{margin:0 0 12px;font-size:18px}
+    .flow{display:flex;flex-direction:column;gap:0}
+    .node{border:1px solid var(--line);border-left:6px solid var(--brand);background:#fff;border-radius:12px;padding:12px 14px}
+    .node.front{border-left-color:#2563eb}.node.back{border-left-color:#0f766e}.node.db{border-left-color:#7c3aed}.node.guard{border-left-color:#d97706}
+    .node h3{margin:0 0 6px;font-size:15px}
+    .node p{margin:0 0 8px;color:var(--muted);font-size:13px}
+    .node ul{margin:0;padding-left:18px;font-size:13px}
+    .node li{margin:4px 0}
+    code{background:var(--code);padding:1px 5px;border-radius:5px;font-family:Consolas,monospace;font-size:12px}
+    .arrow{display:flex;justify-content:center;align-items:center;height:28px;color:#64748b;font-size:20px;font-weight:700}
+    .arrow span{font-size:11px;color:var(--muted);margin-left:8px;font-weight:600}
+    table{width:100%;border-collapse:collapse;font-size:12px}
+    th,td{border-bottom:1px solid #e5e7eb;padding:8px 6px;vertical-align:top;text-align:left}
+    th{color:#334155;font-size:11px;text-transform:uppercase;letter-spacing:.04em}
+    .small{font-size:12px;color:var(--muted)}
+    .section{margin-top:18px}
+    .two{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin-top:18px}
+    .note{background:#f8fafc;border:1px dashed #cbd5e1;border-radius:10px;padding:10px 12px;font-size:13px;color:#334155}
+    @media (max-width:980px){.grid,.two{grid-template-columns:1fr}}
+    @media print{body{background:#fff}.panel{box-shadow:none}}
+  </style>
+</head>
+<body>
+<div class="wrap">
+  <h1>TrackSafar – Admin Portal (How it works)</h1>
+  <p class="sub">Viva/lab flow with actual file references and line numbers (current workspace state). Focus: <b>Admin portal</b> (login → guard → dashboard/CRUD → FastAPI → DB).</p>
+  <div class="legend">
+    <span class="pill"><b style="color:#2563eb">Blue</b> = Frontend (React/Vite)</span>
+    <span class="pill"><b style="color:#0f766e">Teal</b> = Backend (FastAPI)</span>
+    <span class="pill"><b style="color:#d97706">Amber</b> = Auth/Guard</span>
+    <span class="pill"><b style="color:#7c3aed">Purple</b> = DB/Model/Service</span>
+  </div>
+
+  <div class="grid">
+    <div class="panel">
+      <h2>End-to-end flow (Admin)</h2>
+      <div class="flow">
+        <div class="node front">
+          <h3>1) Frontend boot</h3>
+          <p>React app starts, creates React Query client, shows loader, then mounts router.</p>
+          <ul>
+            <li><code>frontend/admin-web/src/main.jsx:1-7</code> imports <code>App</code>, <code>QueryClient</code>, global CSS.</li>
+            <li><code>frontend/admin-web/src/main.jsx:8-16</code> creates <code>QueryClient</code> (retry/staleTime defaults).</li>
+            <li><code>frontend/admin-web/src/main.jsx:18-31</code> <code>Boot</code> shows <code>TrackSafarLoader</code>, then wraps <code>&lt;App /&gt;</code> in <code>QueryClientProvider</code>.</li>
+            <li><code>frontend/admin-web/src/main.jsx:33-37</code> renders into <code>#root</code>.</li>
+          </ul>
+        </div>
+        <div class="arrow">↓ <span>route + auth context</span></div>
+
+        <div class="node front">
+          <h3>2) Routing & role-based access (MVC entry)</h3>
+          <p>App defines public pages and protected admin/driver/passenger areas.</p>
+          <ul>
+            <li><code>frontend/admin-web/src/App.jsx:30-34</code> <code>BrowserRouter</code> + <code>AuthProvider</code>.</li>
+            <li><code>frontend/admin-web/src/App.jsx:36-43</code> public routes (landing/login/register/forbidden), including <code>/login/:role</code>.</li>
+            <li><code>frontend/admin-web/src/App.jsx:96-112</code> admin protected block: <code>&lt;RequireAuth role="admin"&gt;</code> wraps <code>/admin</code> + <code>AdminLayout</code> and nested admin pages (overview, passengers, drivers, buses, routes, stops, assignments, trips, alerts, incidents, settings, profile).</li>
+            <li><code>frontend/admin-web/src/App.jsx:114-116</code> 403 / 404 routes.</li>
+          </ul>
+        </div>
+        <div class="arrow">↓ <span>admin opens /login/admin</span></div>
+
+        <div class="node front">
+          <h3>3) Login page (View + Controller)</h3>
+          <p>User enters email/password; controller validates and calls auth context.</p>
+          <ul>
+            <li><code>frontend/admin-web/src/views/public/Login.jsx:12-33</code> view uses <code>useLoginPageController()</code> state.</li>
+            <li><code>frontend/admin-web/src/views/public/Login.jsx:40-42</code> if already logged in, redirects by role.</li>
+            <li><code>frontend/admin-web/src/views/public/Login.jsx:86-102</code> role tabs (<code>/login/passenger|driver|admin</code>).</li>
+            <li><code>frontend/admin-web/src/views/public/Login.jsx:120-189</code> form fields + submit button; admin/driver must accept acknowledgement (<code>168-179</code>).</li>
+            <li><code>frontend/admin-web/src/controllers/public/Login.jsx:31-55</code> resolves active role, holds form state, validates email/password.</li>
+            <li><code>frontend/admin-web/src/controllers/public/Login.jsx:56-91</code> <code>onSubmit</code>: validates, checks admin/driver terms, calls <code>login()</code>, verifies returned role matches selected role, then redirects via <code>redirectForRole()</code>.</li>
+          </ul>
+        </div>
+        <div class="arrow">↓ <span>POST /api/v1/auth/dev/login</span></div>
+
+        <div class="node front">
+          <h3>4) Frontend auth state + API client (Model layer on frontend)</h3>
+          <p>Token is stored locally; API client attaches Bearer token and normalizes errors.</p>
+          <ul>
+            <li><code>frontend/admin-web/src/controllers/auth.jsx:71-77</code> <code>login()</code>: POST <code>/auth/dev/login</code>, save token (<code>setToken</code>), fetch <code>/auth/me</code>, set profile.</li>
+            <li><code>frontend/admin-web/src/controllers/auth.jsx:32-49</code> <code>loadSession()</code>: if token exists calls <code>/auth/me</code>; on failure clears token/profile.</li>
+            <li><code>frontend/admin-web/src/controllers/auth.jsx:51-69</code> loads <code>/auth/config</code> and listens for <code>tracksafar:session-expired</code>.</li>
+            <li><code>frontend/admin-web/src/controllers/auth.jsx:13-21</code> role redirect map (<code>admin -&gt; /admin</code>).</li>
+            <li><code>frontend/admin-web/src/models/api.js:5-14</code> token in <code>localStorage</code> (<code>tracksafar.token</code>).</li>
+            <li><code>frontend/admin-web/src/models/api.js:55-99</code> <code>api()</code> builds <code>Authorization: Bearer ...</code>, calls <code>${API_BASE_URL}/api/v1${path}</code>, parses JSON/errors.</li>
+            <li><code>frontend/admin-web/src/models/api.js:90-97</code> on 401 clears token and dispatches <code>tracksafar:session-expired</code>.</li>
+          </ul>
+        </div>
+        <div class="arrow">↓ <span>FastAPI request</span></div>
+
+        <div class="node back">
+          <h3>5) Backend entry + router mount</h3>
+          <p>FastAPI app initializes DB/config and exposes API routers.</p>
+          <ul>
+            <li><code>backend/app/main.py:25-39</code> lifespan: validates security, logs dev auth warning, <code>init_db()</code>, auto-seeds dummy data in dev (non-test).</li>
+            <li><code>backend/app/main.py:42-56</code> creates FastAPI app, CORS, error handler.</li>
+            <li><code>backend/app/main.py:57</code> mounts <code>api_router</code> at <code>/api/v1</code>.</li>
+            <li><code>backend/app/main.py:60-79</code> health/readiness endpoints; <code>92-95</code> websocket <code>/ws/tracking</code>.</li>
+            <li><code>backend/app/controllers/router.py:1-9</code> includes auth, admin, catalog, driver routers.</li>
+          </ul>
+        </div>
+        <div class="arrow">↓ <span>auth endpoints</span></div>
+
+        <div class="node back">
+          <h3>6) Backend auth (login + /me)</h3>
+          <p>Dev login validates credentials, issues JWT; /me resolves current principal/profile.</p>
+          <ul>
+            <li><code>backend/app/controllers/auth_routes.py:22-28</code> <code>GET /auth/config</code> returns auth mode/flags.</li>
+            <li><code>backend/app/controllers/auth_routes.py:37-41</code> <code>POST /auth/dev/login</code> -&gt; <code>people_service.dev_login()</code>, returns bearer token.</li>
+            <li><code>backend/app/controllers/auth_routes.py:44-53</code> <code>GET /auth/me</code> uses <code>current_principal</code> dependency and returns profile.</li>
+            <li><code>backend/app/auth/dependencies.py:11-23</code> extracts <code>Bearer</code> token and resolves principal.</li>
+            <li><code>backend/app/auth/__init__.py:62-78</code> issues dev JWT (dev mode only).</li>
+            <li><code>backend/app/auth/__init__.py:80-108</code> <code>resolve_principal()</code> decodes token, loads profile by <code>auth_user_id</code>, rejects missing/inactive account, returns trusted <code>Principal</code> (role from DB).</li>
+            <li><code>backend/app/auth/__init__.py:123-141</code> dev credential check (local store + password hash + active profile).</li>
+          </ul>
+        </div>
+        <div class="arrow">↓ <span>token stored, profile loaded</span></div>
+
+        <div class="node guard">
+          <h3>7) Admin route guard (frontend)</h3>
+          <p>Protected admin routes render only when session is valid and role is admin.</p>
+          <ul>
+            <li><code>frontend/admin-web/src/views/layouts/AdminLayout.jsx:91-109</code> <code>RequireAuth</code>: loading -&gt; loader; no profile -&gt; <code>/login?next=...</code>; wrong role -&gt; <code>/forbidden</code>; inactive admin -&gt; <code>/forbidden</code>; else <code>&lt;Outlet /&gt;</code>.</li>
+            <li><code>frontend/admin-web/src/controllers/layouts/AdminLayout.jsx:23-31</code> reads auth state + current location.</li>
+            <li><code>frontend/admin-web/src/controllers/layouts/AdminLayout.jsx:32-53</code> admin layout state (sidebar/menu) and logout (clears session, navigates to <code>/login/admin</code>).</li>
+          </ul>
+        </div>
+        <div class="arrow">↓ <span>admin shell renders</span></div>
+        <div class="node front">
+          <h3>8) Admin shell/layout (after guard passes)</h3>
+          <p>AdminLayout provides sidebar navigation, top bar, profile menu, and nested page outlet.</p>
+          <ul>
+            <li><code>frontend/admin-web/src/views/layouts/AdminLayout.jsx:28-90</code> <code>ADMIN_NAV</code> defines admin modules (Overview, Passengers, Drivers, Buses, Routes, Stops, Assignments, Trips & Live, Notifications, Incidents, Settings, Profile).</li>
+            <li><code>frontend/admin-web/src/views/layouts/AdminLayout.jsx:149-217</code> sidebar renders nav links + logout button.</li>
+            <li><code>frontend/admin-web/src/views/layouts/AdminLayout.jsx:244-336</code> top bar shows page title (<code>titleFor()</code>), breadcrumbs, user menu, logout.</li>
+            <li><code>frontend/admin-web/src/views/layouts/AdminLayout.jsx:334-336</code> <code>&lt;Outlet /&gt;</code> renders selected admin page.</li>
+            <li><code>frontend/admin-web/src/controllers/layouts/AdminLayout.jsx:4-22</code> maps pathname to page title.</li>
+          </ul>
+        </div>
+        <div class="arrow">↓ <span>example: /admin overview</span></div>
+
+        <div class="node front">
+          <h3>9) Admin dashboard (Overview) – data flow</h3>
+          <p>Overview controller fetches live metrics via React Query; view renders cards/map/tables.</p>
+          <ul>
+            <li><code>frontend/admin-web/src/controllers/overview/OverviewPage.jsx:9-28</code> queries: <code>/admin/overview</code> (30s), <code>/admin/trips?status=active...</code> (15s), <code>/tracking/active</code> (10s), <code>/admin/audit?page_size=6</code>.</li>
+            <li><code>frontend/admin-web/src/controllers/overview/OverviewPage.jsx:29-49</code> refresh invalidates queries; returns data to view.</li>
+            <li><code>frontend/admin-web/src/views/overview/OverviewPage.jsx:150-200</code> page header + Refresh action.</li>
+            <li><code>frontend/admin-web/src/views/overview/OverviewPage.jsx:201-241</code> stat cards (buses/trips/drivers/incidents) + stale-position warning.</li>
+            <li><code>frontend/admin-web/src/views/overview/OverviewPage.jsx:243-318</code> live fleet map panel + active trips table.</li>
+            <li><code>frontend/admin-web/src/views/overview/OverviewPage.jsx:320-391</code> recent audit events table.</li>
+          </ul>
+        </div>
+        <div class="arrow">↓ <span>example: /admin/buses CRUD</span></div>
+
+        <div class="node front">
+          <h3>10) Admin CRUD pattern (Buses example)</h3>
+          <p>Same MVC pattern is reused across admin modules: controller manages state/mutations, view renders UI.</p>
+          <ul>
+            <li><code>frontend/admin-web/src/controllers/buses/BusesPage.jsx:12-31</code> local state + <code>usePaged("/admin/buses", ...)</code> for paged/search list.</li>
+            <li><code>frontend/admin-web/src/controllers/lists.js:6-29</code> shared hooks: <code>usePaged()</code> builds query key/path and calls <code>get()</code>; <code>useDebouncedSearch()</code> delays search.</li>
+            <li><code>frontend/admin-web/src/controllers/buses/BusesPage.jsx:32-57</code> mutations: create/update via <code>post/patch</code>, toggle active via <code>patch</code>, invalidate list on success.</li>
+            <li><code>frontend/admin-web/src/controllers/buses/BusesPage.jsx:75-91</code> form submit builds payload and calls save mutation.</li>
+            <li><code>frontend/admin-web/src/views/buses/BusesPage.jsx:35-177</code> page header/search/add button + table + edit/activate actions + pagination.</li>
+            <li><code>frontend/admin-web/src/views/buses/BusesPage.jsx:179-294</code> create/edit dialog and confirm dialog call controller handlers.</li>
+          </ul>
+        </div>
+        <div class="arrow">↓ <span>API calls hit /api/v1/admin/*</span></div>
+
+        <div class="node back">
+          <h3>11) Backend admin controller (RBAC + business endpoints)</h3>
+          <p>All admin routes depend on admin principal; services/queries perform DB work.</p>
+          <ul>
+            <li><code>backend/app/controllers/admin_routes.py:54-56</code> <code>_admin()</code> dependency enforces admin role (<code>require_admin</code>).</li>
+            <li><code>backend/app/controllers/admin_routes.py:62-76</code> <code>GET /admin/overview</code> aggregates counts + stale trips.</li>
+            <li><code>backend/app/controllers/admin_routes.py:237-264</code> <code>GET /admin/buses</code> (search/filter/pagination) returns page.</li>
+            <li><code>backend/app/controllers/admin_routes.py:267-285</code> <code>POST/PATCH /admin/buses</code> create/update via catalog service.</li>
+            <li><code>backend/app/controllers/admin_routes.py:291-381</code> routes endpoints (list/detail/create/update/replace stops) show same pattern.</li>
+            <li><code>backend/app/controllers/admin_routes.py:554-575</code> audit log + settings endpoints (admin-only observability/config view).</li>
+            <li><code>backend/app/auth/__init__.py:147-153</code> role helpers (<code>require_role</code>, <code>require_admin</code>) raise forbidden on mismatch.</li>
+          </ul>
+        </div>
+        <div class="arrow">↓ <span>SQLAlchemy async session</span></div>
+
+        <div class="node db">
+          <h3>12) Data/model layer (persistence)</h3>
+          <p>Controllers call services/queries; SQLAlchemy models persist to DB (SQLite dev by default).</p>
+          <ul>
+            <li><code>backend/app/main.py:25-31</code> startup calls <code>init_db()</code> before serving.</li>
+            <li><code>backend/app/core/config.py:31-41</code> default DB is local SQLite <code>backend/tracksafar_dev.db</code> (dev-safe); normalizes sqlite path.</li>
+            <li><code>backend/app/models/database.py</code> (referenced by main/auth/controllers) provides <code>get_db</code>/<code>SessionLocal</code>/<code>init_db</code>.</li>
+            <li><code>backend/app/models/...</code> holds entities (Profile/Role/Bus/Route/Trip/etc.), queries, and services used by admin routes.</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h2>Quick viva explanation (what to say)</h2>
+      <div class="note">
+        <p><b>One-line summary:</b> The admin portal is a React MVC frontend that authenticates via FastAPI, stores a bearer token, guards <code>/admin</code> routes by server-verified role, then loads admin data through protected <code>/api/v1/admin/*</code> endpoints.</p>
+      </div>
+      <div class="section">
+        <h3 style="margin:0 0 8px;font-size:15px">Admin login sequence (short)</h3>
+        <ol class="small" style="margin:0;padding-left:18px">
+          <li>User opens <code>/login/admin</code> (route in <code>App.jsx</code>).</li>
+          <li>Login form submits to <code>useAuth().login()</code> (<code>controllers/public/Login.jsx</code>).</li>
+          <li><code>auth.jsx</code> calls <code>POST /auth/dev/login</code>, stores token, calls <code>GET /auth/me</code>.</li>
+          <li>Backend validates credentials, issues JWT, resolves profile/principal from DB.</li>
+          <li>Frontend redirects admin to <code>/admin</code>; <code>RequireAuth role="admin"</code> allows access.</li>
+        </ol>
+      </div>
+      <div class="section">
+        <h3 style="margin:0 0 8px;font-size:15px">Why it is secure (for viva)</h3>
+        <ul class="small" style="margin:0;padding-left:18px">
+          <li>Role is not trusted from UI; backend resolves role from DB profile (<code>auth/__init__.py:80-108</code>).</li>
+          <li>Admin APIs use <code>Depends(_admin)</code> (<code>admin_routes.py:54-56</code>).</li>
+          <li>401 clears local token and emits session-expired event (<code>models/api.js:90-97</code>, <code>controllers/auth.jsx:64-69</code>).</li>
+          <li>Dev auth is blocked in production by config validation (<code>core/config.py:70-86</code>, checked in <code>main.py:27</code>).</li>
+        </ul>
+      </div>
+      <div class="section">
+        <h3 style="margin:0 0 8px;font-size:15px">MVC mapping (say this explicitly)</h3>
+        <table>
+          <tr><th>MVC</th><th>Frontend (Admin)</th><th>Backend</th></tr>
+          <tr><td><b>Model</b></td><td><code>frontend/admin-web/src/models/api.js</code> (API calls/token/errors)</td><td><code>backend/app/models/*</code> (ORM models, queries, services, DB session)</td></tr>
+          <tr><td><b>View</b></td><td><code>frontend/admin-web/src/views/*</code> (pages/layout/components)</td><td><code>backend/app/views/*</code> (Pydantic response/request schemas)</td></tr>
+          <tr><td><b>Controller</b></td><td><code>frontend/admin-web/src/controllers/*</code> (hooks/state/actions)</td><td><code>backend/app/controllers/*</code> (FastAPI routes, auth deps)</td></tr>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <div class="two">
+    <div class="panel">
+      <h2>Key admin-portal file references (line numbers)</h2>
+      <table>
+        <tr><th>Area</th><th>File</th><th>Lines</th><th>What happens</th></tr>
+        <tr><td>Boot</td><td><code>frontend/admin-web/src/main.jsx</code></td><td>8-16, 18-37</td><td>QueryClient setup, splash loader, mount App.</td></tr>
+        <tr><td>Routing</td><td><code>frontend/admin-web/src/App.jsx</code></td><td>30-43, 96-112</td><td>Public routes + protected <code>/admin</code> nested routes.</td></tr>
+        <tr><td>Auth context</td><td><code>frontend/admin-web/src/controllers/auth.jsx</code></td><td>32-49, 71-77, 83-86</td><td>Session restore, login token+profile, logout.</td></tr>
+        <tr><td>API client</td><td><code>frontend/admin-web/src/models/api.js</code></td><td>5-14, 55-99</td><td>Token storage, bearer header, error normalization, 401 handling.</td></tr>
+        <tr><td>Login</td><td><code>frontend/admin-web/src/controllers/public/Login.jsx</code></td><td>31-55, 56-91</td><td>Role selection, validation, submit/login/redirect.</td></tr>
+        <tr><td>Login UI</td><td><code>frontend/admin-web/src/views/public/Login.jsx</code></td><td>40-42, 86-102, 120-189</td><td>Redirect if logged in, role tabs, form submit.</td></tr>
+        <tr><td>Guard</td><td><code>frontend/admin-web/src/views/layouts/AdminLayout.jsx</code></td><td>91-109</td><td>Blocks unauthenticated / wrong-role / inactive admin.</td></tr>
+        <tr><td>Admin layout</td><td><code>frontend/admin-web/src/views/layouts/AdminLayout.jsx</code></td><td>28-90, 149-217, 334-336</td><td>Nav items, shell, nested page outlet.</td></tr>
+        <tr><td>Overview</td><td><code>frontend/admin-web/src/controllers/overview/OverviewPage.jsx</code></td><td>10-28, 29-49</td><td>Dashboard queries + refresh.</td></tr>
+        <tr><td>Overview UI</td><td><code>frontend/admin-web/src/views/overview/OverviewPage.jsx</code></td><td>150-241, 243-391</td><td>Stats/cards, active trips, audit table.</td></tr>
+        <tr><td>Buses CRUD</td><td><code>frontend/admin-web/src/controllers/buses/BusesPage.jsx</code></td><td>21-31, 32-57, 75-91</td><td>List query, mutations, submit payload.</td></tr>
+        <tr><td>Buses UI</td><td><code>frontend/admin-web/src/views/buses/BusesPage.jsx</code></td><td>35-177, 179-294</td><td>Table/actions/dialogs.</td></tr>
+        <tr><td>Backend entry</td><td><code>backend/app/main.py</code></td><td>25-39, 57, 60-63</td><td>Lifespan init/seed, mount API router, health.</td></tr>
+        <tr><td>API router</td><td><code>backend/app/controllers/router.py</code></td><td>5-9</td><td>Includes auth/admin/catalog/driver routers.</td></tr>
+        <tr><td>Auth API</td><td><code>backend/app/controllers/auth_routes.py</code></td><td>22-28, 37-41, 44-53</td><td>Config, dev login, current profile.</td></tr>
+        <tr><td>Auth deps</td><td><code>backend/app/auth/dependencies.py</code></td><td>11-23</td><td>Bearer extraction + principal resolution.</td></tr>
+        <tr><td>Auth core</td><td><code>backend/app/auth/__init__.py</code></td><td>62-78, 80-108, 123-141, 147-153</td><td>JWT issue/verify, principal from DB, role checks.</td></tr>
+        <tr><td>Admin API</td><td><code>backend/app/controllers/admin_routes.py</code></td><td>54-56, 62-76, 237-285, 554-575</td><td>Admin guard + overview/buses/audit/settings endpoints.</td></tr>
+      </table>
+      <p class="small" style="margin-top:10px"><b>Note:</b> Line numbers refer to the current files in this workspace. If code changes, recheck with <code>read</code>/editor line numbers.</p>
+    </div>
+
+    <div class="panel">
+      <h2>Admin modules (routes/pages)</h2>
+      <table>
+        <tr><th>Admin route</th><th>Frontend page</th><th>Backend API (main)</th></tr>
+        <tr><td><code>/admin</code></td><td><code>views/overview/OverviewPage.jsx</code></td><td><code>GET /api/v1/admin/overview</code> (+ trips/tracking/audit)</td></tr>
+        <tr><td><code>/admin/passengers</code></td><td><code>views/passengers/PassengersPage.jsx</code></td><td><code>/api/v1/admin/passengers</code></td></tr>
+        <tr><td><code>/admin/drivers</code></td><td><code>views/drivers/DriversPage.jsx</code></td><td><code>/api/v1/admin/drivers</code></td></tr>
+        <tr><td><code>/admin/buses</code></td><td><code>views/buses/BusesPage.jsx</code></td><td><code>/api/v1/admin/buses</code></td></tr>
+        <tr><td><code>/admin/routes</code></td><td><code>views/routes/RoutesPage.jsx</code></td><td><code>/api/v1/admin/routes</code></td></tr>
+        <tr><td><code>/admin/stops</code></td><td><code>views/stops/StopsPage.jsx</code></td><td><code>/api/v1/admin/stops</code></td></tr>
+        <tr><td><code>/admin/assignments</code></td><td><code>views/assignments/AssignmentsPage.jsx</code></td><td><code>/api/v1/admin/assignments</code></td></tr>
+        <tr><td><code>/admin/trips</code></td><td><code>views/trips/TripsPage.jsx</code></td><td><code>/api/v1/admin/trips</code></td></tr>
+        <tr><td><code>/admin/alerts</code></td><td><code>views/alerts/AlertsPage.jsx</code></td><td><code>/api/v1/admin/alerts</code></td></tr>
+        <tr><td><code>/admin/incidents</code></td><td><code>views/incidents/IncidentsPage.jsx</code></td><td><code>/api/v1/admin/incidents</code></td></tr>
+        <tr><td><code>/admin/settings</code></td><td><code>views/settings/SettingsPage.jsx</code></td><td><code>/api/v1/admin/settings</code>, <code>/admin/audit</code></td></tr>
+        <tr><td><code>/admin/profile</code></td><td><code>views/settings/ProfilePage.jsx</code></td><td><code>/api/v1/auth/me</code> (PATCH /me)</td></tr>
+      </table>
+      <div class="note" style="margin-top:12px">
+        <b>Viva tip:</b> pick one module (e.g. Buses) and explain the full loop: <code>View</code> button/form -&gt; <code>Controller</code> mutation -&gt; <code>models/api.js</code> request -&gt; FastAPI <code>admin_routes.py</code> -&gt; service/query/model -&gt; JSON response -&gt; React Query invalidation/refetch -&gt; UI update.
+      </div>
+    </div>
+  </div>
+</div>
+</body>
+</html>

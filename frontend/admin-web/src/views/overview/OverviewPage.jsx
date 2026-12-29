@@ -24,10 +24,12 @@ import {
   APIProvider,
   APILoadingStatus,
   AdvancedMarker,
-  Map,
+  Map as GoogleMap,
   useApiLoadingStatus,
   useMap,
 } from "@vis.gl/react-google-maps";
+import L from "leaflet";
+import "leaflet/dist/leaflet.css";
 import { GOOGLE_MAPS_API_KEY } from "../../models/maps/googleMaps";
 import { useEffect, useMemo, useRef, useState } from "react";
 function StatCard({ icon: Icon, label, value, hint, tone = "brand" }) {
@@ -87,7 +89,7 @@ function FleetMap({ buses, onUnavailable }) {
     map.fitBounds(bounds, 48);
   }, [map, points]);
   return (
-    <Map
+    <GoogleMap
       defaultCenter={{ lat: 31.5204, lng: 74.3587 }}
       defaultZoom={11}
       mapId="DEMO_MAP_ID"
@@ -111,40 +113,126 @@ function FleetMap({ buses, onUnavailable }) {
           </AdvancedMarker>
         ),
       )}
-    </Map>
+    </GoogleMap>
   );
 }
-function FleetMapPanel({ buses }) {
-  if (!GOOGLE_MAPS_API_KEY) {
-    return <FleetMapPlaceholder />;
-  }
-  return <FleetMapWithFallback buses={buses} />;
+function escapeHtml(value) {
+  return String(value).replace(/[&<>"']/g, (char) => {
+    const entities = {
+      "&": "&amp;",
+      "<": "&lt;",
+      ">": "&gt;",
+      '"': "&quot;",
+      "'": "&#39;",
+    };
+    return entities[char] ?? char;
+  });
 }
-function FleetMapWithFallback({ buses }) {
-  const [unavailable, setUnavailable] = useState(false);
-  if (unavailable) return <FleetMapPlaceholder />;
+
+function AdminFleetLeafletMap({ buses }) {
+  const containerRef = useRef(null);
+  const mapRef = useRef(null);
+  const markersRef = useRef(new Map());
+  const fittedRef = useRef(false);
+
+  useEffect(() => {
+    if (!containerRef.current || mapRef.current) return;
+    const map = L.map(containerRef.current, {
+      center: [31.5204, 74.3587],
+      zoom: 11,
+      zoomControl: true,
+    });
+    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+      maxZoom: 19,
+      attribution:
+        '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors',
+    }).addTo(map);
+    mapRef.current = map;
+    const resizeTimer = window.setTimeout(() => map.invalidateSize(), 0);
+    return () => {
+      window.clearTimeout(resizeTimer);
+      map.remove();
+      mapRef.current = null;
+      markersRef.current.clear();
+    };
+  }, []);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+
+    const points = [];
+    const seen = new Set();
+
+    for (const bus of buses) {
+      if (bus.latitude == null || bus.longitude == null) continue;
+      const latlng = [bus.latitude, bus.longitude];
+      points.push(latlng);
+      seen.add(bus.trip_id);
+
+      const label = String(bus.route_number || bus.bus_number || "Bus");
+      const title = `${bus.route_number || "Route"} · ${bus.bus_number || "Bus"}`;
+      let marker = markersRef.current.get(bus.trip_id);
+
+      if (!marker) {
+        const icon = L.divIcon({
+          className: "",
+          html: `<span style="display:grid;place-items:center;width:30px;height:30px;border-radius:50%;background:#0f766e;color:#fff;font-size:10px;font-weight:700;border:3px solid #fff;box-shadow:0 2px 6px rgba(0,0,0,.25)">${escapeHtml(label)}</span>`,
+          iconSize: [30, 30],
+          iconAnchor: [15, 15],
+        });
+        marker = L.marker(latlng, { icon, title, keyboard: true })
+          .addTo(map)
+          .bindTooltip(escapeHtml(title));
+        markersRef.current.set(bus.trip_id, marker);
+      } else {
+        marker.setLatLng(latlng);
+        marker.setTooltipContent(escapeHtml(title));
+      }
+    }
+
+    for (const [tripId, marker] of markersRef.current) {
+      if (seen.has(tripId)) continue;
+      marker.remove();
+      markersRef.current.delete(tripId);
+    }
+
+    if (!fittedRef.current && points.length > 0) {
+      fittedRef.current = true;
+      if (points.length === 1) {
+        map.setView(points[0], 14);
+      } else {
+        map.fitBounds(L.latLngBounds(points), { padding: [40, 40], maxZoom: 15 });
+      }
+    }
+  }, [buses]);
+
+  return (
+    <div
+      ref={containerRef}
+      className="min-h-64 w-full rounded-[--radius-control]"
+      style={{ minHeight: "16rem" }}
+      role="region"
+      aria-label="Live fleet map"
+    />
+  );
+}
+
+function FleetMapPanel({ buses }) {
+  const [useLeaflet, setUseLeaflet] = useState(!GOOGLE_MAPS_API_KEY);
+
+  if (useLeaflet) {
+    return <AdminFleetLeafletMap buses={buses} />;
+  }
+
   return (
     <APIProvider
       apiKey={GOOGLE_MAPS_API_KEY}
       libraries={["marker"]}
-      onError={() => setUnavailable(true)}
+      onError={() => setUseLeaflet(true)}
     >
-      <FleetMap buses={buses} onUnavailable={() => setUnavailable(true)} />
+      <FleetMap buses={buses} onUnavailable={() => setUseLeaflet(true)} />
     </APIProvider>
-  );
-}
-function FleetMapPlaceholder() {
-  return (
-    <div className="flex h-full min-h-64 flex-col items-center justify-center rounded-[--radius-card] border border-dashed border-border-strong bg-surface-muted p-6 text-center">
-      <MapPin className="mb-2 h-7 w-7 text-ink-faint" aria-hidden="true" />
-      <p className="text-sm font-medium text-ink">Live fleet map unavailable</p>
-      <p className="mt-1 max-w-sm text-xs leading-relaxed text-ink-muted">
-        No map provider key is configured for this environment. Route geometry
-        and bus positions are rendered here once the maps provider decision (M5)
-        is implemented. Active trips are listed below with observed coordinates
-        and timestamps.
-      </p>
-    </div>
   );
 }
 export function OverviewPage() {
@@ -244,7 +332,7 @@ export function OverviewPage() {
         <Card>
           <CardHeader
             title="Live fleet map"
-            description="Positions render here when a maps provider is configured."
+            description="Live bus positions on OpenStreetMap (Leaflet). Google Maps is used when a key is configured."
           />
           <CardBody className="p-4">
             <FleetMapPanel buses={tracking.data || []} />
